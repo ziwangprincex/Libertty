@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.7.10
+
+> Sessions survive an update while a program floods its terminal; a bell storm no longer freezes the app; shell integration fixes for bash, zsh and fish; keybinds on every keyboard layout.
+
+- **Sessions and liberttyd**
+  - Updating while a program floods its terminal (`yes`, a long build) no longer ends your sessions: liberttyd never heard it was being replaced, so the new one gave up waiting and every session not yet handed over ended.
+  - A takeover goes on past a session it can't read instead of losing the ones after it; a program that closes its terminal and keeps running no longer stalls its session.
+  - A pane gives back the memory a big screen snapshot took, instead of holding it until it closes.
+- **A bell storm no longer freezes the app**: `cat` of a binary file rang the bell thousands of times, each one a beep, a flash and a tab retitled. Bells that come together ring once, and a flood of title changes is one update.
+- **Shell integration**
+  - bash: a `PROMPT_COMMAND` ending in `;` (`history -a; `) no longer makes every prompt a syntax error; with `HISTCONTROL=ignorespace` (Ubuntu's default), a command typed with a leading space is no longer reported as the one before it.
+  - bash, zsh and fish: a folder whose name holds a control character can no longer run an escape sequence of its own when you `cd` into it (one could set the clipboard).
+  - fish: no `hostname` program needed (minimal containers complained on every `cd`); a host's fish panes keep its `XDG_DATA_DIRS`.
+- **Keys**
+  - Keybinds work on Russian, Greek and other layouts whose keys type no key name: ⌃и is `ctrl+b`, as in Ghostty.
+  - ⌃/ reaches the program where "/" takes Shift (German ⇧7, French, Spanish).
+  - Keypad Enter submits a prompt to an agent as Return does, and ⌃ with it reaches the program.
+- **Safety**
+  - `remote-control = false` also refuses a window asked for at launch (`open -a Libertty --args --new-window command=…`) and `libertty +update` without `--check`.
+  - `libertty +update` shows the update feed's text without any escape sequences in it.
+  - A small PNG claiming a huge image no longer takes a gigabyte to decode; endless distinct invisible characters no longer grow the glyph cache for good.
+- Inside: a settings change during a catch-up from liberttyd can no longer race the terminal's queue; new tests for releasing a flooding pty, a connection's buffer after a big frame and a send cut short, keybinds on other layouts, and remote-control at launch.
+
 ## 0.7.9
 
 > Keys macOS kept from the terminal reach its program: ⌃Return (Claude Code's "send now"), ⌃/, and ⌘ keys no menu has.
