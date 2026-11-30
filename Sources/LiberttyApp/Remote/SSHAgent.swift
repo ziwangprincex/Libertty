@@ -417,7 +417,14 @@ extension SSHAgent {
                     if waitpid(pid, &status, WNOHANG) == pid { ended = true } else { usleep(10_000) }
                 }
             }
-            // (Not reaped after all that: the system has it; nobody waits on it.)
+            if !ended {
+                // Still not gone (stuck in the kernel): reaped whenever it is,
+                // off this thread, rather than left a zombie.
+                DispatchQueue.global(qos: .utility).async {
+                    var status: Int32 = 0
+                    while waitpid(pid, &status, 0) < 0 && errno == EINTR {}
+                }
+            }
             return (-1, "")
         }
         let code: Int32 = status & 0x7f == 0 ? (status >> 8) & 0xff : -1

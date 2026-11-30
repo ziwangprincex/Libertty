@@ -250,13 +250,24 @@ pid_t libertty_spawn_detached(const char *path, char *const argv[], char *const 
 }
 
 #ifdef __linux__
+// A descriptor that came out as 0, 1 or 2 (the parent had that one closed)
+// moved above them: dup2 onto itself would keep its close-on-exec, and the
+// child's dup2s onto 0-2 could close one another's source.
+static int above_stdio(int fd) {
+    if (fd < 0 || fd > STDERR_FILENO) return fd;
+    int moved = fcntl(fd, F_DUPFD_CLOEXEC, STDERR_FILENO + 1);
+    close(fd);
+    return moved;
+}
+
 // No POSIX_SPAWN_CLOEXEC_DEFAULT here: fork, start a session, close what
 // isn't ours to pass on, exec.
 pid_t libertty_spawn_detached_stdin(const char *path, char *const argv[], char *const envp[], const char *log_path,
                                     int responsible, int in_fd, int pass_fd) {
     (void)responsible;  // a macOS notion
-    int out = open(log_path ? log_path : "/dev/null", O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0600);
-    int in = in_fd >= 0 ? fcntl(in_fd, F_DUPFD_CLOEXEC, 0) : open("/dev/null", O_RDONLY | O_CLOEXEC);
+    int out = above_stdio(open(log_path ? log_path : "/dev/null", O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0600));
+    int in = in_fd >= 0 ? fcntl(in_fd, F_DUPFD_CLOEXEC, STDERR_FILENO + 1)
+                        : above_stdio(open("/dev/null", O_RDONLY | O_CLOEXEC));
     int pass = pass_fd >= 0 ? fcntl(pass_fd, F_DUPFD_CLOEXEC, 3) : -1;
     if (out < 0 || in < 0 || (pass_fd >= 0 && pass < 0)) {
         if (out >= 0) close(out);

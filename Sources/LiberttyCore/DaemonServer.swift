@@ -779,10 +779,17 @@ public final class DaemonServer {
                 }
                 break
             }
-            guard frame.kind == .handoff, let (header, snapshot) = frame.headerAndBody else { continue }
+            guard frame.kind == .handoff else { continue }
             guard !old.hasBufferedBytes, old.send(.ack), let fd = old.receiveDescriptor() else {
                 Self.log("takeover: lost the descriptor stream")
                 break
+            }
+            // Its descriptor taken all the same: the old side waits for our
+            // ack, and gives up on every session still to come without one.
+            guard let (header, snapshot) = frame.headerAndBody else {
+                Self.log("takeover: a session came without its header; ending it")
+                close(fd)
+                continue
             }
             do {
                 let s = try DaemonSession(adopting: fd, header: header, snapshot: snapshot)
@@ -868,9 +875,14 @@ final class DaemonSession {
         }
         let directory = FileManager.default.fileExists(atPath: request.workingDirectory) ? request.workingDirectory
             : (ProcessInfo.processInfo.environment["HOME"] ?? "/")
-        pty = try PTY(executable: request.executable, arguments: request.arguments,
-                      environment: environment, workingDirectory: directory,
-                      size: size, queue: queue)
+        do {
+            pty = try PTY(executable: request.executable, arguments: request.arguments,
+                          environment: environment, workingDirectory: directory,
+                          size: size, queue: queue)
+        } catch {
+            ghostty_terminal_free(t)  // (no deinit for an init that failed)
+            throw error
+        }
         configure()
         DaemonServer.log("session \(id) started: \(command) (pid \(pty.pid))")
     }
@@ -886,18 +898,25 @@ final class DaemonSession {
                         widthPx: UInt16(header["widthPx"] as? Int ?? 0), heightPx: UInt16(header["heightPx"] as? Int ?? 0))
         queue = DispatchQueue(label: "liberttyd.session", qos: .userInteractive)
         // A snapshot from an incompatible build only costs the screen contents.
+        let made: GhosttyTerminal
         if let restored = Snapshots.decode(snapshot, trackContinuation: true) {
-            terminal = restored
+            made = restored
         } else {
             var t: GhosttyTerminal?
             guard ghostty_terminal_new(nil, &t, max(1, size.cols), max(1, size.rows)) == GHOSTTY_SUCCESS, let t else {
                 throw DaemonError.terminal
             }
-            terminal = t
+            made = t
         }
+        terminal = made
         // From a guardian, its liberttyd gone: no screen came along.
         awaitingRestore = header["recovered"] as? Bool ?? false
-        pty = try PTY(adopting: fd, pid: pid, queue: queue)
+        do {
+            pty = try PTY(adopting: fd, pid: pid, queue: queue)
+        } catch {
+            ghostty_terminal_free(made)  // (no deinit for an init that failed)
+            throw error
+        }
         configure()
     }
 

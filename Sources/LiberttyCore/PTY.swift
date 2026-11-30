@@ -144,17 +144,17 @@ public final class PTY: TerminalBackend {
     public init(adopting master: Int32, pid: pid_t, queue: DispatchQueue) throws {
         self.pid = pid
         self.queue = queue
-        _ = fcntl(master, F_SETFD, FD_CLOEXEC)
-        _ = fcntl(master, F_SETFL, fcntl(master, F_GETFL) | O_NONBLOCK)
-        fd = FileDescriptor(master)
-
-        // Closing the write end wakes the reader so it can stop.
+        // Closing the write end wakes the reader so it can stop. Made before
+        // taking the master: failing here leaves it the caller's to close.
         var wake: [Int32] = [-1, -1]
         guard pipe(&wake) == 0 else { throw SystemError(errno) }
         for end in wake { _ = fcntl(end, F_SETFD, FD_CLOEXEC) }
         wakeWrite = wake[1]
-
         wakeRead = wake[0]
+
+        _ = fcntl(master, F_SETFD, FD_CLOEXEC)
+        _ = fcntl(master, F_SETFL, fcntl(master, F_GETFL) | O_NONBLOCK)
+        fd = FileDescriptor(master)
     }
 
     /// Begin delivering output; set `onOutput` and `onExit` first. Not once
@@ -228,11 +228,25 @@ public final class PTY: TerminalBackend {
     private func childClosed() {
         guard !exited else { return }
         exited = true
+        reap()
+    }
+
+    /// Its exit status, once it has one. The pty closing means nothing has
+    /// it open any more, not that the program ended: one that closed its
+    /// terminal can run on. Asked again in a while then, rather than waiting
+    /// in waitpid on `queue`, which the session's timers and resizes need.
+    private func reap(after delay: Int = 10) {
+        // No pid to wait for (waitpid would take it for "any child").
+        guard pid > 0 else { onExit?(0); return }
         var status: Int32 = 0
-        // Not our child (adopted from another liberttyd): the status is unknown.
-        while waitpid(pid, &status, 0) < 0 {
-            if errno != EINTR { status = 0; break }
+        var r: pid_t
+        repeat { r = waitpid(pid, &status, WNOHANG) } while r < 0 && errno == EINTR
+        if r == 0 {
+            queue.asyncAfter(deadline: .now() + .milliseconds(delay)) { [self] in reap(after: min(delay * 2, 1000)) }
+            return
         }
+        // Not our child (adopted from another liberttyd): the status is unknown.
+        if r < 0 { status = 0 }
         onExit?(status)
     }
 
