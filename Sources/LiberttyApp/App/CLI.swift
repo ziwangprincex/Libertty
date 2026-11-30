@@ -579,6 +579,13 @@ enum CLI {
     private static func update(_ args: [String]) -> Int32 {
         let semaphore = DispatchSemaphore(value: 0)
         var status: Int32 = 0
+        // The feed isn't signed (only the archive is): what it says reaches
+        // the terminal without the escape sequences it could carry.
+        func shown(_ text: String) -> String {
+            String(String.UnicodeScalarView(text.unicodeScalars.filter {
+                $0 == "\n" || $0 == "\t" || $0.properties.generalCategory != .control
+            }))
+        }
         Task {
             defer { semaphore.signal() }
             do {
@@ -586,17 +593,17 @@ enum CLI {
                     print("Libertty \(Updater.currentVersion) is the newest version.")
                     return
                 }
-                print("Libertty \(release.version) is available (you have \(Updater.currentVersion)).")
-                if let notes = release.notes, !notes.isEmpty { print(notes) }
+                print("Libertty \(shown(release.version)) is available (you have \(Updater.currentVersion)).")
+                if let notes = release.notes, !notes.isEmpty { print(shown(notes)) }
                 if args.contains("--check") { status = 10; return }
                 let app = Bundle.main.bundleURL
                 guard app.pathExtension == "app" else { fail("not running from an app bundle"); status = 1; return }
-                print("Downloading \(release.url)…")
+                print("Downloading \(shown(release.url))…")
                 let zip = try await Updater.download(release) { _ in }
                 print("Verified (SHA-256, Ed25519 signature). Installing over \(app.path)…")
                 try Updater.install(zip, release: release, over: app)
                 try? FileManager.default.removeItem(at: zip)
-                print("Installed Libertty \(release.version). Restart Libertty to use it (your programs keep running).")
+                print("Installed Libertty \(shown(release.version)). Restart Libertty to use it (your programs keep running).")
             } catch {
                 fail(error.localizedDescription)
                 status = 1

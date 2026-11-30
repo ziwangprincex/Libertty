@@ -101,7 +101,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         let opens = Self.launchOpenRequests()
         // `libertty +new-window`/`+new-tab` when Libertty wasn't running: that
         // window (or tab) after the saved ones, in place of the usual first one.
+        // remote-control = false refuses it as it refuses the same request
+        // sent to a running Libertty (`open --args` reaches here too).
         let asked = CLI.newWindowRequest(launchArguments: CommandLine.arguments)
+            .flatMap { RemoteControlPolicy.refuses($0, config: ConfigStore.shared.config) ? nil : $0 }
         if !openedDocument && controllers.isEmpty && asked == nil && !opens.contains(where: { $0["split"] != "1" }) {
             open(tabbedInto: nil, command: launch.command, cols: launch.cols, rows: launch.rows)
         }

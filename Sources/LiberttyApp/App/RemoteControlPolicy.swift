@@ -53,6 +53,11 @@ enum RemoteControlPolicy {
             // What it would add: reading; adding it: driving.
             return args.contains("--dry-run") ? nil : message
         }
+        if command == "+update" {
+            // Whether there's one: reading; installing it changes what runs
+            // next (a signed, newer Libertty, but not the agent's to choose).
+            return args.contains("--check") ? nil : message
+        }
         if command == "+rename-session" {
             // An agent naming its own task: that pane's, given or implied.
             let mine = environment["LIBERTTY_SESSION"] ?? ""

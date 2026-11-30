@@ -132,6 +132,10 @@ struct CLITests {
         #expect(RemoteControlPolicy.refusal("+daemon", ["logs", "-f"], config: off) == nil)
         #expect(RemoteControlPolicy.refusal("+daemon", ["stop", "--force"], config: off) != nil)
         #expect(RemoteControlPolicy.refusal("+daemon", ["restart"], config: off) != nil)
+        // Whether there's an update: reading; installing it: not.
+        #expect(RemoteControlPolicy.refusal("+update", ["--check"], config: off) == nil)
+        #expect(RemoteControlPolicy.refusal("+update", [], config: off) != nil)
+        #expect(RemoteControlPolicy.refusal("+update", [], config: on) == nil)
     }
 
     @Test func remoteControlLetsAnAgentNameItsOwnSession() {
@@ -143,7 +147,7 @@ struct CLITests {
         #expect(RemoteControlPolicy.refusal("+rename-session", ["mine"], config: off, environment: [:]) != nil)
     }
 
-    @Test func theAppRefusesToo() {
+    @Test func theAppRefusesToo() throws {
         let off = config(false)
         #expect(RemoteControlPolicy.refuses(["kind": "split"], config: off))
         #expect(RemoteControlPolicy.refuses(["action": "new_tab"], config: off))
@@ -155,6 +159,10 @@ struct CLITests {
         // A kind it doesn't know is refused, not let through to the action it carries.
         #expect(RemoteControlPolicy.refuses(["kind": "x", "action": "new_window"], config: off))
         #expect(RemoteControlPolicy.refuses(["kind": "", "action": "new_window"], config: off))
+        // As `open -a Libertty --args --new-window command=…` asks for it at launch.
+        let launch = try #require(CLI.newWindowRequest(launchArguments: ["Libertty", "--new-window", "command=make"]))
+        #expect(RemoteControlPolicy.refuses(launch, config: off))
+        #expect(!RemoteControlPolicy.refuses(launch, config: config(true)))
         var c = Config()
         #expect(c.set("remote-control", "maybe") != nil)
     }
