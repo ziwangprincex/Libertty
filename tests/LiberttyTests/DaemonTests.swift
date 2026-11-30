@@ -83,6 +83,30 @@ struct DaemonTests {
     /// A program that ends at once is still heard ending: nothing of it is
     /// read before liberttyd has the session (`onEnd` set), or it would stay
     /// listed for good, and liberttyd never go idle.
+    /// A program flooding its terminal (`yes`) can still be handed to a
+    /// newer liberttyd: its output never runs dry, and the release is heard
+    /// all the same, between batches. (Unheard, the takeover gave up and the
+    /// sessions not yet handed over ended.)
+    @Test func aFloodingProgramIsReleased() throws {
+        let queue = DispatchQueue(label: "test.pty")
+        let pty = try PTY(executable: "/usr/bin/yes", arguments: ["yes"], environment: ["PATH": "/bin:/usr/bin"],
+                          workingDirectory: "/", size: GridSize(cols: 80, rows: 24, widthPx: 0, heightPx: 0), queue: queue)
+        defer { kill(pty.pid, SIGKILL) }
+        // A parser slower than the program: there's always more to read.
+        pty.onOutput = { _ in usleep(2_000) }
+        pty.startReading()
+        Thread.sleep(forTimeInterval: 0.3)
+        let released = DispatchSemaphore(value: 0)
+        nonisolated(unsafe) var master: Int32?
+        Thread {
+            master = pty.release()
+            released.signal()
+        }.start()
+        #expect(released.wait(timeout: .now() + 10) == .success)
+        #expect(master != nil)
+        if let master { close(master) }
+    }
+
     @Test func aProgramThatEndsAtOnceIsHeard() throws {
         let s = try session(["/usr/bin/true"])
         // Gone by now; liberttyd only hears it once the session is started.

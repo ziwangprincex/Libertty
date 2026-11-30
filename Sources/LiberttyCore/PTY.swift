@@ -189,12 +189,24 @@ public final class PTY: TerminalBackend {
 
     // MARK: Output (queue)
 
+    /// The longest `drain` keeps `queue` before letting what else waits on
+    /// it have a turn.
+    private static let drainTurnNanos: UInt64 = 10_000_000
+
     private func drain(_ bytes: ByteQueue) {
+        let start = monotonicNanos()
         while true {
             switch bytes.take() {
             case .bytes(let chunk):
                 chunk.withUnsafeBufferPointer { onOutput?($0) }
                 noteActivity()
+                // Under a flood there's always more: after a while, the rest
+                // on a turn of its own, so what else waits on `queue` (a
+                // release for a takeover, a resize, a timer) gets one between.
+                if monotonicNanos() - start > Self.drainTurnNanos {
+                    queue.async { [weak self] in self?.drain(bytes) ?? bytes.discardAll() }
+                    return
+                }
             case .closed:
                 if released {
                     releaseDone?.signal()
@@ -442,6 +454,14 @@ private final class PTYReader {
             if queue.push(UnsafeBufferPointer(start: buffer, count: count)) { wake() }
         }
 
+        // Output that never lets up never leaves the batch loop for the poll
+        // at the top, which hears a release: so between full batches, ask.
+        var wakeFd = pollfd(fd: wakeRead, events: Int16(POLLIN), revents: 0)
+        func released() -> Bool {
+            wakeFd.revents = 0
+            return poll(&wakeFd, 1, 0) > 0
+        }
+
         while true {
             fds[0].revents = 0
             fds[1].revents = 0
@@ -463,6 +483,7 @@ private final class PTYReader {
                     if count == Self.capacity {
                         deliver(count)
                         count = 0
+                        if released() { return }
                     }
                     continue
                 }
