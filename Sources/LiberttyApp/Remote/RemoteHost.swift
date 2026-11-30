@@ -26,6 +26,9 @@ final class RemoteHost: @unchecked Sendable {
         var shell: String
         var liberttyHome: String
         var lang: String
+        /// Its XDG_DATA_DIRS, nil when unset: fish's integration goes in
+        /// front of it, and its panes get it back.
+        var xdgDataDirs: String? = nil
         /// xterm-ghostty's terminfo is installed there.
         var terminfo: Bool
         var terminfoDir: String
@@ -495,6 +498,7 @@ final class RemoteHost: @unchecked Sendable {
         var info = Info(os: os, arch: arch, home: home, shell: fields["shell"].flatMap { $0.isEmpty ? nil : $0 } ?? "/bin/sh",
                         liberttyHome: liberttyHome, lang: fields["lang"] ?? "", terminfo: fields["terminfo"] == "yes",
                         terminfoDir: fields["terminfo_dir"] ?? home + "/.terminfo")
+        info.xdgDataDirs = fields["xdg_data_dirs"]
 
         let payload = try Self.payload(os: os, arch: arch)
         if fields["stamp"] != payload.stamp {
@@ -532,6 +536,7 @@ final class RemoteHost: @unchecked Sendable {
     echo "shell=${SHELL:-}"
     echo "libertty_home=$LH"
     echo "lang=${LANG:-}"
+    if [ -n "${XDG_DATA_DIRS+set}" ]; then echo "xdg_data_dirs=$XDG_DATA_DIRS"; fi
     echo "stamp=$(cat "$LH/VERSION" 2>/dev/null)"
     echo "terminfo_dir=$TI"
     if TERMINFO="$TI" infocmp xterm-ghostty >/dev/null 2>&1 || infocmp xterm-ghostty >/dev/null 2>&1; then echo terminfo=yes; else echo terminfo=no; fi
@@ -662,7 +667,9 @@ final class RemoteHost: @unchecked Sendable {
                 arguments = ["bash", "--rcfile", integration + "/bash/libertty.bash", "-i"]
                 env["LIBERTTY_BASH_LOGIN"] = "1"
             case "fish":
-                env["XDG_DATA_DIRS"] = integration + "/fish:/usr/local/share:/usr/share"
+                // As on this Mac: its own list for what the shell starts.
+                if let original = info.xdgDataDirs { env["LIBERTTY_FISH_XDG_DATA_DIRS"] = original }
+                env["XDG_DATA_DIRS"] = integration + "/fish:" + (info.xdgDataDirs ?? "/usr/local/share:/usr/share")
             default:
                 break
             }

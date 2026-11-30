@@ -19,7 +19,30 @@ else
 end
 
 function __libertty_report_pwd --on-variable PWD
-    printf '\e]7;file://%s%s\a' (hostname) (string replace -a ' ' '%20' -- (string replace -a '%' '%25' -- $PWD))
+    set -l p (string replace -a '%' '%25' -- $PWD | string replace -a ' ' '%20' | string join '%0A')
+    printf '\e]7;file://%s%s\a' $__libertty_host (__libertty_encode_controls "$p")
+end
+
+# Once: fish 3's $hostname, or the program on an older fish (a minimal
+# container may have no hostname program, and then every cd would complain).
+if set -q hostname
+    set -g __libertty_host $hostname
+else
+    set -g __libertty_host (command hostname 2>/dev/null)
+end
+
+# Control characters percent-encoded (%XX): one in a folder's name or a
+# command would end the sequence carrying it early, and what follows run as
+# a sequence of its own (ESC ]52 sets the clipboard). Newlines are the
+# callers' to encode.
+function __libertty_encode_controls
+    set -l s $argv[1]
+    if string match -qr '[\x01-\x09\x0b-\x1f\x7f]' -- $s
+        for hex in 01 02 03 04 05 06 07 08 09 0B 0C 0D 0E 0F 10 11 12 13 14 15 16 17 18 19 1A 1B 1C 1D 1E 1F 7F
+            set s (string replace -a -- (printf "\\x$hex") "%$hex" $s)
+        end
+    end
+    printf '%s' $s
 end
 
 function __libertty_prompt --on-event fish_prompt
@@ -28,7 +51,7 @@ end
 
 function __libertty_preexec --on-event fish_preexec
     set -l line (string replace -a '%' '%25' -- $argv[1] | string replace -a ';' '%3B' | string join '%0A')
-    printf '\e]133;C;cmdline_url=%s\a' "$line"
+    printf '\e]133;C;cmdline_url=%s\a' (__libertty_encode_controls "$line")
 end
 
 function __libertty_postexec --on-event fish_postexec

@@ -31,12 +31,32 @@ if [[ -z "${_LIBERTTY_BASH_INTEGRATED-}" ]]; then
     _libertty_last_pwd=
     _libertty_clean_ps1=
     _libertty_marked_ps1=
+    _libertty_history_number=
+
+    # Control characters percent-encoded (%XX), into _libertty_encoded: one
+    # in a folder's name or a command would end the sequence carrying it
+    # early, and what follows run as a sequence of its own (ESC ]52 sets the
+    # clipboard). Byte by byte, and only for a string that has one.
+    _libertty_encode_controls() {
+        _libertty_encoded=$1
+        [[ $1 == *[[:cntrl:]]* ]] || return 0
+        local LC_ALL=C s=$1 c i out=
+        for (( i = 0; i < ${#s}; i++ )); do
+            c=${s:i:1}
+            case $c in
+                [[:cntrl:]]) builtin printf -v c '%%%02X' "'$c" ;;
+            esac
+            out+=$c
+        done
+        _libertty_encoded=$out
+    }
 
     _libertty_report_pwd() {
         [[ "$PWD" == "$_libertty_last_pwd" ]] && return
         _libertty_last_pwd=$PWD
         local p=${PWD//%/%25}
-        builtin printf '\e]7;file://%s%s\a' "${HOSTNAME}" "${p// /%20}"
+        _libertty_encode_controls "${p// /%20}"
+        builtin printf '\e]7;file://%s%s\a' "${HOSTNAME}" "$_libertty_encoded"
     }
 
     # First in PROMPT_COMMAND, so $? is still the command's exit status.
@@ -82,18 +102,33 @@ if [[ -z "${_LIBERTTY_BASH_INTEGRATED-}" ]]; then
         # a new prompt, not a command.
         [[ "$BASH_COMMAND" == _libertty_precmd* ]] && return 0
         _libertty_command_ran=1
-        # The line as typed, from history (HISTCONTROL may leave it out: then none).
+        # The line as typed, from history: the entry it added. One that
+        # added none (" cmd" with HISTCONTROL=ignorespace, HISTIGNORE) leaves
+        # an earlier line's last, which isn't this one — unless this is that
+        # line again (ignoredups), as its first command, bash's
+        # BASH_COMMAND, says. With history off, none.
         # history prints "%5d  %s": the number and one space go, then the
         # other space — not the line's own leading one, which says "don't
         # remember this" (ignorespace), and autocomplete honors it.
-        local line
-        line=$(HISTTIMEFORMAT= builtin history 1 2>/dev/null)
+        local line= number
+        [[ -o history ]] && line=$(HISTTIMEFORMAT= builtin history 1 2>/dev/null)
+        number=${line#"${line%%[0-9]*}"}
+        number=${number%%[!0-9]*}
         line=${line#*[0-9] }
         line=${line# }
+        if [[ -n $number && $number == "$_libertty_history_number" ]] \
+            && [[ :${HISTCONTROL-}: == *:ignorespace:* || :${HISTCONTROL-}: == *:ignoreboth:* || -n ${HISTIGNORE-} ]]; then
+            local IFS=$' \t\n'
+            local -a words
+            builtin read -ra words <<< "$line"
+            [[ "${words[*]-} " == "$BASH_COMMAND"[\ \;\&\|]* ]] || line=
+        fi
+        _libertty_history_number=$number
         line=${line//%/%25}
         line=${line//;/%3B}
         line=${line//$'\n'/%0A}
-        builtin printf '\e]133;C;cmdline_url=%s\a' "$line"
+        _libertty_encode_controls "$line"
+        builtin printf '\e]133;C;cmdline_url=%s\a' "$_libertty_encoded"
     }
 
     # TERM=xterm-ghostty is unknown to most remote hosts: ssh with a TERM
@@ -121,7 +156,20 @@ if [[ -z "${_LIBERTTY_BASH_INTEGRATED-}" ]]; then
     if [[ "$(builtin declare -p PROMPT_COMMAND 2>/dev/null)" == "declare -a"* ]]; then
         PROMPT_COMMAND=(_libertty_precmd "${PROMPT_COMMAND[@]}" _libertty_prompt_end)   # bash 5.1+ array form
     else
-        PROMPT_COMMAND="_libertty_precmd${PROMPT_COMMAND:+; $PROMPT_COMMAND}; _libertty_prompt_end"
+        # Yours between ours, on lines of its own: whatever it ends with
+        # (`history -a; `, a `&`, a comment) leaves ours commands of their
+        # own. Only a `;` it starts with would be one too many.
+        _libertty_pc=${PROMPT_COMMAND-}
+        while [[ $_libertty_pc == [\;[:space:]]* ]]; do _libertty_pc=${_libertty_pc#?}; done
+        if [[ -n $_libertty_pc ]]; then
+            PROMPT_COMMAND="_libertty_precmd
+$_libertty_pc
+_libertty_prompt_end"
+        else
+            PROMPT_COMMAND="_libertty_precmd
+_libertty_prompt_end"
+        fi
+        builtin unset _libertty_pc
     fi
 
     # Don't replace a DEBUG trap the user (or a framework like bash-preexec)

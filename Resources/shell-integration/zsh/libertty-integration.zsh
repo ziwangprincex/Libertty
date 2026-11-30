@@ -25,7 +25,16 @@ _libertty_report_pwd() {
     # Percent-encode what a file URL can't carry literally.
     builtin local p="${PWD//\%/%25}"
     p="${p// /%20}"
-    builtin printf '\e]7;file://%s%s\a' "${HOST}" "$p"
+    builtin printf '\e]7;file://%s%s\a' "${HOST}" "$(_libertty_encode_controls "$p")"
+}
+
+# Control characters percent-encoded (%XX): one in a folder's name or a
+# command would end the sequence carrying it early, and what follows run as
+# a sequence of its own (ESC ]52 sets the clipboard). Byte by byte.
+_libertty_encode_controls() {
+    builtin emulate -L zsh -o extended_glob
+    builtin local LC_ALL=C
+    builtin print -rn -- "${1//(#m)[[:cntrl:]]/%${(l:2::0:)$(( [##16] #MATCH ))}}"
 }
 
 # First precmd hook: it still sees the command's exit status.
@@ -78,9 +87,7 @@ _libertty_urlencode() {
     s=${s//\%/%25}
     s=${s//;/%3B}
     s=${s//$'\n'/%0A}
-    s=${s//$'\a'/%07}
-    s=${s//$'\e'/%1B}
-    builtin print -rn -- "$s"
+    _libertty_encode_controls "$s"
 }
 
 _libertty_preexec() {
