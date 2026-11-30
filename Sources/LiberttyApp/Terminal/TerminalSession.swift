@@ -131,6 +131,10 @@ final class TerminalSession {
     /// OSC 52 policy (`clipboard-read`, `clipboard-write`); under `lock`.
     private var clipboardRead = false
     private var clipboardWrite = true
+    /// `scrollback-limit` as last applied; under `lock`. A terminal replaced
+    /// on `io` (a catch-up) is set up with it: the config itself is the main
+    /// thread's, reassigned there while `io` may be reading.
+    private var scrollbackLimit: Int
 
     private var terminal: GhosttyTerminal
     private let keyEncoder: GhosttyKeyEncoder
@@ -242,6 +246,7 @@ final class TerminalSession {
                  io: DispatchQueue = DispatchQueue(label: "libertty.terminal.io", qos: .userInteractive)) throws {
         self.size = size
         self.io = io
+        scrollbackLimit = config.scrollbackLimit
         terminal = t
 
         var enc: GhosttyKeyEncoder?
@@ -263,6 +268,9 @@ final class TerminalSession {
               ghostty_selection_gesture_event_new(nil, &release, GHOSTTY_SELECTION_GESTURE_EVENT_TYPE_RELEASE) == GHOSTTY_SUCCESS, let release,
               ghostty_selection_gesture_event_new(nil, &tick, GHOSTTY_SELECTION_GESTURE_EVENT_TYPE_AUTOSCROLL_TICK) == GHOSTTY_SUCCESS, let tick
         else {
+            // (Whichever were made before one failed.)
+            for event in [press, drag, release, tick] { if let event { ghostty_selection_gesture_event_free(event) } }
+            if let g { ghostty_selection_gesture_free(g, t) }
             ghostty_key_event_free(ev)
             ghostty_key_encoder_free(enc)
             ghostty_terminal_free(t)
@@ -277,6 +285,12 @@ final class TerminalSession {
         var menc: GhosttyMouseEncoder?, mev: GhosttyMouseEvent?
         guard ghostty_mouse_encoder_new(nil, &menc) == GHOSTTY_SUCCESS, let menc,
               ghostty_mouse_event_new(nil, &mev) == GHOSTTY_SUCCESS, let mev else {
+            if let menc { ghostty_mouse_encoder_free(menc) }
+            for event in [press, drag, release, tick] { ghostty_selection_gesture_event_free(event) }
+            ghostty_selection_gesture_free(g, t)
+            ghostty_key_event_free(ev)
+            ghostty_key_encoder_free(enc)
+            ghostty_terminal_free(t)
             throw TerminalError.libghostty("mouse encoder")
         }
         mouseEncoder = menc
@@ -650,8 +664,9 @@ final class TerminalSession {
     /// live resize or split animation sends one SIGWINCH instead of dozens.
     func resize(to newSize: GridSize, cellWidthPx: UInt32, cellHeightPx: UInt32) {
         guard newSize != size else { return }
-        size = newSize
+        // Under the lock too: a terminal replaced on `io` is sized to it.
         lock.withLock {
+            size = newSize
             _ = ghostty_terminal_resize(terminal, newSize.cols, newSize.rows, cellWidthPx, cellHeightPx)
         }
         pendingPtyResize?.cancel()
@@ -1183,6 +1198,7 @@ final class TerminalSession {
             set(GHOSTTY_TERMINAL_OPT_COLOR_BACKGROUND, &bg)
             set(GHOSTTY_TERMINAL_OPT_COLOR_CURSOR, &cursor)
             colors.withUnsafeMutableBufferPointer { set(GHOSTTY_TERMINAL_OPT_COLOR_PALETTE, $0.baseAddress) }
+            scrollbackLimit = config.scrollbackLimit
             TerminalDefaults.setScrollback(terminal, config.scrollbackLimit)
             set(GHOSTTY_TERMINAL_OPT_DEFAULT_CURSOR_STYLE, &style)
             // Unset: blink by default (Ghostty's default); set: that default.
@@ -1222,7 +1238,7 @@ final class TerminalSession {
         SurfaceStore.install(on: terminal)
 
         // Shared with liberttyd's copy, which must parse the same way.
-        TerminalDefaults.apply(to: terminal, scrollback: ConfigStore.shared.config.scrollbackLimit)
+        TerminalDefaults.apply(to: terminal, scrollback: scrollbackLimit)
         KittyImages.installDecoder()
         KittyImages.enable(on: terminal)
     }
@@ -1250,6 +1266,13 @@ final class TerminalSession {
     /// window may have resized while it was away).
     private func replaceTerminal(with snapshot: Data, reassertSize: Bool = true) {
         guard let restored = Snapshots.decode(snapshot, trackContinuation: false) else { return }
+        // The new copy's selection gesture first: without one (no memory),
+        // keep showing the old copy rather than drag on with a freed one.
+        var newGesture: GhosttySelectionGesture?
+        guard ghostty_selection_gesture_new(nil, &newGesture) == GHOSTTY_SUCCESS, let newGesture else {
+            ghostty_terminal_free(restored)
+            return
+        }
         // A search in progress goes on in the new copy: the find bar is
         // still open, and a catch-up comes exactly when output floods.
         var needle: String?
@@ -1262,9 +1285,8 @@ final class TerminalSession {
                 ghostty_search_free(search)
             }
             search = nil
-            var g: GhosttySelectionGesture?
             ghostty_selection_gesture_free(gesture, terminal)
-            if ghostty_selection_gesture_new(nil, &g) == GHOSTTY_SUCCESS, let g { gesture = g }
+            gesture = newGesture
             surfaces.terminalReplaced(self)
             ghostty_terminal_free(terminal)
             terminal = restored
@@ -1280,12 +1302,12 @@ final class TerminalSession {
                 _ = ghostty_terminal_resize(terminal, size.cols, size.rows, cw, ch)
             }
         }
-        let config = ConfigStore.shared.config
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             // The old copy's matches (on main: the renderer reads them there).
             self.lock.withLock { self.searchResult = SearchResult() }
-            self.apply(config)
+            // Read here, not on `io`: the main thread reassigns it.
+            self.apply(ConfigStore.shared.config)
             if reassertSize { self.pty?.resize(self.size) }
             self.adoptRestoredState()
             self.delegate?.sessionTitleChanged(self, title: self.title)
