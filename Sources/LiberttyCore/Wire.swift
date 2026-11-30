@@ -384,7 +384,10 @@ public final class Connection {
     // MARK: Sending
 
     /// False, and nothing sent, for a frame bigger than Wire.maxFrame: the
-    /// other side would take it for garbage and hang up.
+    /// other side would take it for garbage and hang up. False too when the
+    /// write fails (a send timeout, the peer gone): then this side hangs up,
+    /// since part of the frame may have gone, and a frame after it would be
+    /// read from the middle of this one.
     @discardableResult
     public func send(_ kind: Wire.Kind, _ payload: UnsafeRawBufferPointer) -> Bool {
         guard payload.count < Wire.maxFrame else { return false }
@@ -394,12 +397,16 @@ public final class Connection {
         header[4] = kind.rawValue
         sendLock.lock()
         defer { sendLock.unlock() }
+        let sent: Bool
         if payload.count <= 1 << 14 {
             // One write for small messages (keystrokes, control).
             header.append(contentsOf: payload)
-            return header.withUnsafeBytes { writeAll($0) }
+            sent = header.withUnsafeBytes { writeAll($0) }
+        } else {
+            sent = header.withUnsafeBytes { writeAll($0) } && writeAll(payload)
         }
-        return header.withUnsafeBytes { writeAll($0) } && writeAll(payload)
+        if !sent { close() }
+        return sent
     }
 
     @discardableResult
@@ -482,8 +489,11 @@ public final class Connection {
     }
 
     // Received bytes not yet consumed are storage[head..<tail].
-    private var storage = UnsafeMutableRawPointer.allocate(byteCount: 1 << 19, alignment: 16)
-    private var capacity = 1 << 19
+    private static let initialCapacity = 1 << 19
+    /// Grown past this, the buffer goes back to its first size once empty.
+    private static let keptCapacity = 8 << 20
+    private var storage = UnsafeMutableRawPointer.allocate(byteCount: Connection.initialCapacity, alignment: 16)
+    private var capacity = Connection.initialCapacity
     private var head = 0
     private var tail = 0
 
@@ -518,6 +528,13 @@ public final class Connection {
         if head == tail {
             head = 0
             tail = 0
+            // Emptied after a big frame (a snapshot, up to hundreds of MB):
+            // give that back rather than keep it for the connection's life.
+            if capacity > Self.keptCapacity {
+                storage.deallocate()
+                storage = UnsafeMutableRawPointer.allocate(byteCount: Self.initialCapacity, alignment: 16)
+                capacity = Self.initialCapacity
+            }
         }
         // Room for the frame in progress (and a decent read).
         var needed = 1 << 16

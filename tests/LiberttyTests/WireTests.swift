@@ -202,3 +202,51 @@ struct SnapshotTests {
         #expect(frame.kind == .list && frame.json["after"] as? Int == 1)
     }
 }
+
+/// A connection's own buffering and failures.
+struct ConnectionTests {
+    private func pair() -> (Connection, Connection) {
+        var fds: [Int32] = [0, 0]
+        precondition(libertty_socketpair(&fds) == 0)
+        return (Connection(fd: fds[0]), Connection(fd: fds[1]))
+    }
+
+    /// After a frame bigger than the buffer started out (a snapshot), the
+    /// ones after it still arrive whole: the buffer, given back once
+    /// empty, takes them as before.
+    @Test func framesAfterABigOneArrive() throws {
+        let (a, b) = pair()
+        let big = Data((0..<(12 << 20)).map { UInt8(truncatingIfNeeded: $0 &* 31) })
+        let sender = Thread {
+            _ = a.send(.snapshot, big)
+            for i in 0..<50 { _ = a.send(.input, Data("\(i)".utf8)) }
+            _ = a.send(.snapshot, big)
+        }
+        sender.start()
+        let first = try #require(b.receive())
+        #expect(first.kind == .snapshot && first.payload == big)
+        for i in 0..<50 {
+            let f = try #require(b.receive())
+            #expect(String(decoding: f.payload, as: UTF8.self) == "\(i)")
+        }
+        let last = try #require(b.receive())
+        #expect(last.payload == big)
+    }
+
+    /// A send that fails part way (the peer stopped reading, the send
+    /// timeout ran out) hangs up: a frame after it would be read from the
+    /// middle of the one cut short.
+    @Test func aFailedSendHangsUp() throws {
+        let (a, b) = pair()
+        a.setSendTimeout(0.2)
+        b.setReceiveTimeout(5)
+        // More than the socket holds, and nobody reading: cut short.
+        #expect(!a.send(.snapshot, Data(count: 8 << 20)))
+        // The other side reads what came, then hears the hang-up (not its
+        // receive timeout, waiting for the rest).
+        let heard = DispatchSemaphore(value: 0)
+        Thread { _ = b.receive(); heard.signal() }.start()
+        #expect(heard.wait(timeout: .now() + 3) == .success)
+        #expect(!a.send(.list, json: ["after": 1]))
+    }
+}
