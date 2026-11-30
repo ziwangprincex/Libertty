@@ -117,9 +117,16 @@ final class GlyphAtlas {
         let key = "\(style.rawValue)\(span)\u{0}\(cluster)"
         if let hit = clusterCache[key] { return hit }
         let entry = rasterize(cluster, style: style, span: span)
+        // A cluster that draws nothing takes no room in the atlas, so it never
+        // fills it and starts this over: output of endless distinct invisible
+        // ones (a space and random variation selectors) mustn't grow it for
+        // good. (Forgetting costs a redraw; their ink stays where it is.)
+        if clusterCache.count >= Self.maxClusters { clusterCache.removeAll(keepingCapacity: true) }
         clusterCache[key] = entry
         return entry
     }
+
+    private static let maxClusters = 50_000
 
     /// A specific glyph of the style's font (a ligature's contextual
     /// alternate), drawn at its cell; it may reach several cells left or right.

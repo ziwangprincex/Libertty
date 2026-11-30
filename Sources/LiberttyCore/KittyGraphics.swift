@@ -94,7 +94,11 @@ private let decodePNG: GhosttySysDecodePngFn = { _, allocator, data, length, out
           let image = CGImageSourceCreateImageAtIndex(source, 0, [kCGImageSourceShouldCache: false] as CFDictionary)
     else { return false }
     let width = image.width, height = image.height
-    guard width > 0, height > 0, width <= 16384, height <= 16384 else { return false }
+    // A small PNG can claim a huge image: what libghostty would refuse
+    // after decoding (over 10000 px a side, libghostty's own limit), or
+    // couldn't store, isn't allocated (16384² would be a gigabyte).
+    guard width > 0, height > 0, width <= 10_000, height <= 10_000,
+          UInt64(width * height * 4) <= KittyGraphics.storageLimit else { return false }
     let bytes = width * height * 4
     guard let buffer = ghostty_alloc(allocator, bytes) else { return false }
     guard let context = CGContext(data: buffer, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
