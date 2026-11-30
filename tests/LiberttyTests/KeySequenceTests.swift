@@ -20,6 +20,18 @@ struct KeySequenceTests {
         }
     }
 
+    /// A key matches by the character it types on the layout (Dvorak's "x"
+    /// is cmd+x wherever the key is); one whose character no key name has
+    /// matches as the US key in its place (Russian ⌃и is ctrl+b).
+    @Test func aKeyIsNamedOnEveryLayout() {
+        #expect(Trigger.keyName(code: kVK_ANSI_B, typedAlone: "x")?.name == "x")
+        #expect(Trigger.keyName(code: kVK_ANSI_B, typedAlone: "и")?.name == "b")
+        #expect(Trigger.keyName(code: kVK_ANSI_1, typedAlone: "&")?.name == "1")
+        #expect(Trigger.keyName(code: kVK_ANSI_Q, typedAlone: nil)?.name == "q")
+        #expect(Trigger.keyName(code: kVK_Return, typedAlone: "\r")?.name == "enter")
+        #expect(Trigger.keyName(code: kVK_ISO_Section, typedAlone: "§") == nil)
+    }
+
     @Test func validation() {
         #expect(Keybinds.validate("ctrl+b>v=new_split:right") == nil)
         #expect(Keybinds.validate("ctrl+b>ctrl+b=text:\\x02") == nil)

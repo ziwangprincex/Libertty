@@ -156,9 +156,18 @@ struct Trigger: Hashable {
     }
 
     private static func keyName(of event: NSEvent) -> KeyName? {
-        if let named = KeyName.code(Int(event.keyCode)), named.isSpecial { return named }
-        guard let c = event.characters(byApplyingModifiers: []), c.count == 1 else { return nil }
-        return KeyName.character(c)
+        keyName(code: Int(event.keyCode), typedAlone: event.characters(byApplyingModifiers: []))
+    }
+
+    /// The key of key code `code`, which types `typedAlone` without
+    /// modifiers on the current layout: by that character, so `cmd+d` is
+    /// the key that types "d" on Dvorak too. A character no key name has
+    /// (Russian "и", Greek "β", AZERTY's "&"): the US key in its place, as
+    /// Ghostty matches it, so ctrl+b and cmd+1 work on every layout.
+    static func keyName(code: Int, typedAlone: String?) -> KeyName? {
+        if let named = KeyName.code(code), named.isSpecial { return named }
+        if let c = typedAlone, c.count == 1, let key = KeyName.character(c) { return key }
+        return KeyName.code(code)
     }
 
     /// Every trigger a press could match, most specific first: `cmd+shift+=`

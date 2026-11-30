@@ -136,10 +136,10 @@ import Testing
     /// them: ⌃Return (with Shift or Option too) and ⌃/ alone. Not a ⌘ key:
     /// a menu may have it.
     @Test func keysThePaneClaimsFromAppKit() throws {
-        func key(_ chars: String, _ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+        func key(_ chars: String, _ flags: NSEvent.ModifierFlags, code: UInt16? = nil) throws -> NSEvent {
             try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 1, windowNumber: 0,
                                           context: nil, characters: chars, charactersIgnoringModifiers: chars,
-                                          isARepeat: false, keyCode: chars == "/" ? 44 : 36))
+                                          isARepeat: false, keyCode: code ?? (chars == "/" ? 44 : 36)))
         }
         #expect(TerminalView.isProgramsAlways(try key("\r", .control)))
         #expect(TerminalView.isProgramsAlways(try key("\r", [.control, .shift])))
@@ -147,8 +147,15 @@ import Testing
         #expect(!TerminalView.isProgramsAlways(try key("\r", [.control, .command])))
         #expect(!TerminalView.isProgramsAlways(try key("\r", [])))
         #expect(!TerminalView.isProgramsAlways(try key("\r", .shift)))
+        // Keypad Enter (fn+Return on a laptop) is Return to a program.
+        #expect(TerminalView.isProgramsAlways(try key("\u{3}", .control, code: 76)))
+        #expect(!TerminalView.isProgramsAlways(try key("\u{3}", [], code: 76)))
         #expect(TerminalView.isProgramsAlways(try key("/", .control)))
-        #expect(!TerminalView.isProgramsAlways(try key("/", [.control, .shift])))
+        // ⇧ with the key that types "/" alone makes "?" (US): not ⌃/. With
+        // the 7 key, which types "/" with ⇧ (German), it's that layout's ⌃/.
+        let slash = try key("/", [.control, .shift]), sevenKey = try key("/", [.control, .shift], code: 26)
+        #expect(!TerminalView.isProgramsAlways(slash, typedAlone: { _ in "/" }))
+        #expect(TerminalView.isProgramsAlways(sevenKey, typedAlone: { _ in "7" }))
         #expect(!TerminalView.isProgramsAlways(try key("/", .command)))
     }
 

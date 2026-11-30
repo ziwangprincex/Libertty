@@ -1160,13 +1160,19 @@ final class TerminalView: NSView, NSTextInputClient, NSMenuItemValidation, Pendi
 
     /// The ⌃ keys AppKit keeps from the first responder unless it takes them
     /// as key equivalents: ⌃Return (Claude Code's "send now"), which macOS
-    /// takes for Show Contextual Menu, and ⌃/ (⌃_, Emacs's and readline's
-    /// undo), which it beeps at and hands to the first view it finds.
-    static func isProgramsAlways(_ event: NSEvent) -> Bool {
+    /// takes for Show Contextual Menu, and keypad Enter alike (Return to a
+    /// program); and ⌃/ (⌃_, Emacs's and readline's undo), which it beeps at
+    /// and hands to the first view it finds — with the Shift a layout types
+    /// "/" with (German ⇧7), not one that makes it "?". (`typedAlone`: what
+    /// the key types without modifiers, on the current layout.)
+    static func isProgramsAlways(_ event: NSEvent,
+                                 typedAlone: (NSEvent) -> String? = { $0.characters(byApplyingModifiers: []) }) -> Bool {
         let mods = event.modifierFlags.intersection([.command, .control, .option, .shift])
         switch event.charactersIgnoringModifiers {
         case "\r": return mods.contains(.control) && !mods.contains(.command)
-        case "/": return mods == .control
+        case "\u{3}" where event.keyCode == 76: return mods.contains(.control) && !mods.contains(.command)
+        case "/":
+            return mods == .control || (mods == [.control, .shift] && typedAlone(event) != "/")
         default: return false
         }
     }
@@ -1226,8 +1232,9 @@ final class TerminalView: NSView, NSTextInputClient, NSMenuItemValidation, Pendi
         if hideMouseWhileTyping { NSCursor.setHiddenUntilMouseMoves(true) }
         restartBlink()
         noteUnsentTyping(event)
-        // Return (not composing): what's typed is sent — a prompt to an agent, say.
-        if event.keyCode == 36, !hasMarkedText(), event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty {
+        // Return or keypad Enter (not composing): what's typed is sent — a prompt to an agent, say.
+        if event.keyCode == 36 || event.keyCode == 76, !hasMarkedText(),
+           event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty {
             onSubmit?(self)
         }
         let hadMarkedText = hasMarkedText()
