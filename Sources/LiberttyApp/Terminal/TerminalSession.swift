@@ -1311,8 +1311,21 @@ final class TerminalSession {
             ? String(s) : ""
         // (`lock` is held: promptState is as the output so far left it.)
         let byProgram = promptState == .running
+        // A program retitling in a loop (one OSC 2 a line) is one hop to
+        // main for as many as come before it gets there, not one each.
+        if let open = pendingTitle {
+            open.title = title
+            open.byProgram = byProgram
+            return
+        }
+        let pending = PendingTitle(title: title, byProgram: byProgram)
+        pendingTitle = pending
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
+            let (title, byProgram) = self.lock.withLock { () -> (String, Bool) in
+                if self.pendingTitle === pending { self.pendingTitle = nil }
+                return (pending.title, pending.byProgram)
+            }
             self.title = title
             self.titleFromProgram = byProgram
             self.titleIsLeftover = false
@@ -1320,9 +1333,27 @@ final class TerminalSession {
         }
     }
 
+    /// A title on its way to main, which later ones replace (under `lock`).
+    private final class PendingTitle {
+        var title: String
+        var byProgram: Bool
+        init(title: String, byProgram: Bool) { self.title = title; self.byProgram = byProgram }
+    }
+
+    /// The one still open for later titles; under `lock`. A prompt or a
+    /// reset closes it, so a title that comes after one reaches main after it too.
+    private var pendingTitle: PendingTitle?
+
+    /// One ring for every bell before main gets to it: `cat` of a binary
+    /// file rings thousands of times, and each one beeps, flashes the pane
+    /// and retitles its tab — one main-thread hop apiece froze the app.
+    private let bellPending = AtomicFlag()
+
     fileprivate func bell() {
+        guard bellPending.set() else { return }
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
+            _ = self.bellPending.consume()
             self.delegate?.sessionBell(self)
         }
     }
@@ -1489,6 +1520,7 @@ final class TerminalSession {
     }
 
     fileprivate func promptStarted() {
+        pendingTitle = nil  // (a title after this prompt comes after it)
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             self.typePendingCommand()
@@ -1550,6 +1582,7 @@ final class TerminalSession {
 
     fileprivate func didReset() {
         surfaces.reset(self)
+        pendingTitle = nil  // (a title after the reset comes after it)
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             self.title = ""
