@@ -544,6 +544,8 @@ enum SettingsShortcuts {
             e("Select Split Left", "goto_split:left"), e("Select Split Right", "goto_split:right"),
             e("Move Divider Up", "resize_split:up,10"), e("Move Divider Down", "resize_split:down,10"),
             e("Move Divider Left", "resize_split:left,10"), e("Move Divider Right", "resize_split:right,10"),
+            e("Swap Pane Left", "swap_split:left"), e("Swap Pane Right", "swap_split:right"),
+            e("Swap Pane Up", "swap_split:up"), e("Swap Pane Down", "swap_split:down"),
             e("Equalize Splits", "equalize_splits"), e("Zoom Split", "toggle_split_zoom"), e("Go to Pane…", "goto_pane"),
             e("Jump to Pane Needing You", "goto_attention"), e("Go Back a Pane", "focus_back:pane"),
             e("Go Forward a Pane", "focus_forward:pane"), e("Toggle Recent Pane", "focus_recent:pane"), e("Resume Conversation…", "resume_conversation"),

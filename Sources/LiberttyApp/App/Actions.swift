@@ -32,6 +32,7 @@ enum ActionDispatcher {
         case .gotoSplit(.next): controller?.focusCycling(forward: true)
         case .gotoSplit(.direction(let d)): controller?.focus(direction(d))
         case .resizeSplit(let d, let n): controller?.resizeSplit(direction(d), by: n)
+        case .swapSplit(let d): controller?.swapFocusedPane(toward: direction(d))
         case .equalizeSplits: controller?.equalizeSplits(nil)
         case .toggleSplitZoom: controller?.toggleZoom()
         case .increaseFontSize(let n):

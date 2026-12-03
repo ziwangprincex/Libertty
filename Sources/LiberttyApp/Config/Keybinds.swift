@@ -224,7 +224,7 @@ enum Action: Equatable {
     case newWindow, newTab, newSplit(Direction), newSplitAuto
     case closeSurface, closeTab, closeWindow, closeAllWindows
     case previousTab, nextTab, gotoTab(Int), lastTab
-    case gotoSplit(SplitTarget), resizeSplit(Direction, Int), equalizeSplits, toggleSplitZoom
+    case gotoSplit(SplitTarget), resizeSplit(Direction, Int), swapSplit(Direction), equalizeSplits, toggleSplitZoom
     case increaseFontSize(Double), decreaseFontSize(Double), resetFontSize
     case copyToClipboard, pasteFromClipboard, selectAll, clearScreen
     /// Files (or photos and videos from Photos) picked in a panel, typed into the pane as a drop types them.
@@ -362,6 +362,11 @@ enum Action: Equatable {
             let amount = p.count > 1 ? Int(p[1]) : 10
             guard let amount, amount > 0 else { return nil }
             self = .resizeSplit(d, amount)
+        case "swap_split":
+            // The pane goto_split goes to, and the two trade places.
+            guard let a = arg?.trimmingCharacters(in: .whitespaces), let d = Direction(rawValue: a.lowercased())
+            else { return nil }
+            self = .swapSplit(d)
         case "increase_font_size": guard let n = number(1), n > 0 else { return nil }; self = .increaseFontSize(n)
         case "decrease_font_size": guard let n = number(1), n > 0 else { return nil }; self = .decreaseFontSize(n)
         case "scroll_page_lines": guard let n = integer(), n != 0 else { return nil }; self = .scrollPageLines(n)
@@ -397,6 +402,7 @@ enum Action: Equatable {
         case .gotoSplit(.next): return "goto_split:next"
         case .gotoSplit(.direction(let d)): return "goto_split:\(d.rawValue)"
         case .resizeSplit(let d, let n): return "resize_split:\(d.rawValue),\(n)"
+        case .swapSplit(let d): return "swap_split:\(d.rawValue)"
         case .increaseFontSize(let n): return "increase_font_size:\(Self.format(n))"
         case .decreaseFontSize(let n): return "decrease_font_size:\(Self.format(n))"
         case .scrollPageLines(let n): return "scroll_page_lines:\(n)"
@@ -430,6 +436,7 @@ enum Action: Equatable {
         ("goto_tab:N", "Select tab N"), ("last_tab", "Select the last tab"),
         ("goto_split:left|right|up|down|previous|next", "Focus another pane"),
         ("resize_split:DIRECTION,POINTS", "Move the divider of the focused pane, e.g. resize_split:right,20"),
+        ("swap_split:left|right|up|down", "Trade places with the pane on that side (the one goto_split goes to); the keyboard stays with the pane you moved"),
         ("equalize_splits", "Make every split even"), ("toggle_split_zoom", "Let the focused pane fill the window, or undo"),
         ("increase_font_size:N", "Bigger text by N points"), ("decrease_font_size:N", "Smaller text by N points"),
         ("reset_font_size", "Back to the configured font size"),

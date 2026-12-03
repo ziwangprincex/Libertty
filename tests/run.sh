@@ -490,6 +490,10 @@ expect settings-window 'ui-probe: all passed' env XDG_CONFIG_HOME=$PRIVATE/setti
 # Panes rearranged by a drag's drop, Split Best Fit; split-autobalance evening them out.
 expect arrange 'ui-probe: all passed' env XDG_CONFIG_HOME=$PRIVATE/empty-config \
   $LIBERTTY --ui-probe "$(cat $ROOT/tests/fixtures/arrange.txt)" $OUT
+# swap_split: the focused pane and the one goto_split would go to trade
+# places; the keyboard stays with the pane that moved.
+expect swap-split 'ui-probe: all passed' env XDG_CONFIG_HOME=$PRIVATE/empty-config \
+  $LIBERTTY --ui-probe "$(cat $ROOT/tests/fixtures/swap-split.txt)" $OUT
 mkdir -p $PRIVATE/balance-config/libertty
 printf 'split-autobalance = true\nconfirm-close = false\n' > $PRIVATE/balance-config/libertty/config
 expect autobalance 'ui-probe: all passed' env XDG_CONFIG_HOME=$PRIVATE/balance-config \
