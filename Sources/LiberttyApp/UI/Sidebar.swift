@@ -249,7 +249,7 @@ final class SidebarViewController: NSViewController {
     /// The tab whose row is being dragged.
     private weak var draggedTab: TerminalTab?
 
-    private let tabsTable = NSTableView()
+    private let tabsTable = TabsTable()
     private let tabsScroll = NSScrollView()
     private var tabsHeight: NSLayoutConstraint!
     private var tabs: [SidebarTabInfo] = []
@@ -317,6 +317,13 @@ final class SidebarViewController: NSViewController {
         tabsTable.delegate = self
         tabsTable.target = self
         tabsTable.action = #selector(tabClicked(_:))
+        // A middle click closes the tab whose row it hit, as the strip's do,
+        // by the same path the row's × and Close Tab take (its program and
+        // its worktree are asked about).
+        tabsTable.middleClicked = { [weak self] row in
+            guard let self, let i = self.tab(atTableRow: row) else { return }
+            self.controller?.closeTab(at: i)
+        }
         // Double-click a tab to rename it in place, as Finder renames a file.
         tabsTable.doubleAction = #selector(renameTabInPlace(_:))
         tabsTable.menu = tabMenu()
@@ -665,6 +672,9 @@ final class SidebarViewController: NSViewController {
         guard let r = tableRow(showing: text), let content = view.window?.contentView,
               let row = tabsTable.rowView(atRow: r, makeIfNecessary: false),
               let hit = content.hitTest(content.convert(point, from: nil)) else { return false }
+        // A row with nothing clickable in it is the table's own to hit: the
+        // table takes the click, reading it as the row it's over.
+        if hit === tabsTable { return tabsTable.rect(ofRow: r).contains(tabsTable.convert(point, from: nil)) }
         return hit.isDescendant(of: row)
     }
 
@@ -1443,6 +1453,29 @@ extension SidebarViewController: NSTableViewDataSource, NSTableViewDelegate {
         guard operation == [], NSApp.currentEvent?.type == .leftMouseUp, let tab = draggedTab, let controller,
               !NSApp.windows.contains(where: { $0.isVisible && $0.frame.contains(screenPoint) }) else { return }
         controller.moveTabToNewWindow(tab, at: screenPoint)
+    }
+}
+
+/// The tabs' table: the middle button closes a tab, as the strip's tabs do
+/// (a header's or a session's row isn't a tab, and keeps its own clicks).
+/// The press and the release must land on the same row.
+private final class TabsTable: NSTableView {
+    /// A middle click on `row`.
+    var middleClicked: ((Int) -> Void)?
+    private var pressedRow = -1
+
+    override func otherMouseDown(with event: NSEvent) {
+        guard event.buttonNumber == 2 else { return super.otherMouseDown(with: event) }
+        pressedRow = row(at: convert(event.locationInWindow, from: nil))
+    }
+
+    override func otherMouseUp(with event: NSEvent) {
+        guard event.buttonNumber == 2 else { return super.otherMouseUp(with: event) }
+        let row = row(at: convert(event.locationInWindow, from: nil))
+        let pressed = pressedRow
+        pressedRow = -1
+        guard pressed >= 0, row == pressed else { return }
+        middleClicked?(row)
     }
 }
 

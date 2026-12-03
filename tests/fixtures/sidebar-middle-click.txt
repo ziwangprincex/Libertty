@@ -1,0 +1,34 @@
+# A middle click on a sidebar tab's row closes that tab, as a middle click on
+# the strip's tabs does: by the path Close Tab and the row's × take, so a
+# program still running is asked about, and Cancel there keeps the tab.
+key:cmd+shift+r
+wait:0.4
+type:first
+key:enter
+wait:0.5
+tab:new
+wait:0.5
+key:cmd+shift+r
+wait:0.4
+type:second
+key:enter
+wait:0.5
+expect-tab-count:2
+middle-click-row:first
+wait:0.6
+expect-tab-count:1
+expect-tab:second
+expect-tab-not:first
+# A program still running: the same question Close Tab asks.
+type:sleep 60
+key:enter
+wait:1.0
+middle-click-row:second
+wait:0.8
+expect-sheet:yes
+expect-sheet-text:A program is still running
+sheet:Cancel
+wait:0.5
+expect-tab-count:1
+key:ctrl+c
+wait:0.5

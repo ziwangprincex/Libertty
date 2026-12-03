@@ -1,0 +1,28 @@
+# A program's kitty desktop notification (OSC 99): its title and body, sent
+# in one sequence or in chunks joined by their id, get the banner and inbox
+# entry OSC 9's do (a probe's app is never active: every pane counts as out
+# of sight). A muted tab keeps its news, unposted and unread. (The query is
+# last: its answer lands in the shell's input, where nothing reads it.)
+type:printf '\033]99;;Build finished\033\\'; sleep 0.5
+key:enter
+wait:1.2
+expect-status:inbox=1 posted=1 unread=1
+# Chunks: the title in two pieces, the body in one, done with d=1.
+type:printf '\033]99;i=1:d=0;Deploy\033\\'; sleep 0.2; printf '\033]99;i=1:d=0; to staging\033\\'; sleep 0.2; printf '\033]99;i=1:p=body:d=0;Took 42 seconds\033\\'; sleep 0.2; printf '\033]99;i=1:d=1:o=unfocused:u=2;.\033\\'; sleep 0.6
+key:enter
+wait:1.2
+expect-status:inbox=2 posted=2 unread=2
+# Muted, the same asks for nothing out loud: the inbox keeps it, already read.
+action:toggle_tab_mute
+wait:0.3
+type:printf '\033]99;;Quiet one\033\\'; sleep 0.5
+key:enter
+wait:1.2
+expect-status:inbox=3 posted=2 unread=2
+# The capability query is answered to the program, not shown: no notification.
+action:toggle_tab_mute
+wait:0.3
+type:printf '\033]99;i=9:p=?;\033\\'; sleep 0.6
+key:enter
+wait:1.0
+expect-status:inbox=3 posted=2

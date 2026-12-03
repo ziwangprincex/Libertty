@@ -77,6 +77,9 @@ final class TerminalSession {
     let programStatus = ProgramStatusStore()
     /// What its programs asked to show (SurfaceProtocol), and its commands' lenses.
     let surfaces = SurfaceStore()
+    /// Its programs' kitty notifications (OSC 99): libghostty-vt parses them
+    /// and drops them, so the output is read for them here as it goes by.
+    private let kittyNotifications = KittyNotificationReader()
     /// Text was typed (or pasted) into the pane since Return last went, and
     /// may wait unsent at its program's prompt: a queued prompt pasted now
     /// would go with it (PromptQueue). Main thread.
@@ -586,6 +589,12 @@ final class TerminalSession {
     // MARK: Output (io queue)
 
     private func feed(_ bytes: UnsafeBufferPointer<UInt8>) {
+        // OSC 99 (kitty notifications) is read from the same bytes: it asks
+        // nothing of the terminal, and the program hears an answer before
+        // its next output is parsed.
+        kittyNotifications.consume(bytes, now: CACurrentMediaTime(),
+                                   post: { [weak self] title, body in self?.desktopNotification(title: title, body: body) },
+                                   reply: { [weak self] data in self?.pty?.writeReply(data) })
         // The reader may hand over up to a megabyte at once; parse it in
         // slices so the render thread's snapshot never waits long for the lock.
         let slice = 1 << 16
@@ -1336,6 +1345,9 @@ final class TerminalSession {
             ghostty_selection_gesture_free(gesture, terminal)
             gesture = newGesture
             surfaces.terminalReplaced(self)
+            // What was half-read in the output before the snapshot is gone
+            // with it: its rest never comes.
+            kittyNotifications.reset()
             ghostty_terminal_free(terminal)
             terminal = restored
             configureTerminal()

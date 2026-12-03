@@ -326,6 +326,11 @@ mkdir -p $PRIVATE/mute-config/libertty
 print 'bell-features = system,attention,title\nprogram-status-sound = blocked:Ping' > $PRIVATE/mute-config/libertty/config
 expect tab-mute 'ui-probe: all passed' env XDG_CONFIG_HOME=$PRIVATE/mute-config \
   $LIBERTTY --ui-probe "$(cat $ROOT/tests/fixtures/tab-mute.txt)" $OUT
+# A program's kitty desktop notification (OSC 99): title and body, chunks
+# joined by their id, a query answered to the program and not shown, and a
+# muted tab keeping it quiet.
+expect kitty-notifications 'ui-probe: all passed' env XDG_CONFIG_HOME=$PRIVATE/empty-config \
+  $LIBERTTY --ui-probe "$(cat $ROOT/tests/fixtures/kitty-notifications.txt)" $OUT
 # Mark Tab as Unread (toggle_tab_unread): a dot till you come back to it.
 expect tab-unread 'ui-probe: all passed' env XDG_CONFIG_HOME=$PRIVATE/empty-config \
   $LIBERTTY --ui-probe "$(sed "s|@ROOT@|$ROOT|g" $ROOT/tests/fixtures/tab-unread.txt)" $OUT
@@ -532,6 +537,10 @@ expect sidebar-card 'ui-probe: all passed' env XDG_CONFIG_HOME=$PRIVATE/empty-co
 # A background tab's news ring: on its name's line, where its badge says nothing.
 expect sidebar-news 'ui-probe: all passed' env XDG_CONFIG_HOME=$PRIVATE/empty-config \
   $LIBERTTY --ui-probe "$(cat $ROOT/tests/fixtures/sidebar-news.txt)" $OUT
+# A middle click on a sidebar tab's row closes it, as the strip's tabs do:
+# through Close Tab, so a program still running is asked about.
+expect sidebar-middle-click 'ui-probe: all passed' env XDG_CONFIG_HOME=$PRIVATE/empty-config \
+  $LIBERTTY --ui-probe "$(cat $ROOT/tests/fixtures/sidebar-middle-click.txt)" $OUT
 # Jump to the pane that needs you (⌘J).
 expect attention 'ui-probe: all passed' env XDG_CONFIG_HOME=$PRIVATE/empty-config \
   $LIBERTTY --ui-probe "$(cat $ROOT/tests/fixtures/attention.txt)" $OUT
