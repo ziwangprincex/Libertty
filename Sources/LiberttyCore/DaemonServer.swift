@@ -1487,13 +1487,12 @@ final class DaemonSession {
         // As the program would have sent it: every window showing this
         // session parses the same bytes and clears its copy of the modes too.
         let bytes = TerminalDefaults.programInputModesResetSequence
-        let raw = UnsafeRawBufferPointer(start: bytes, count: bytes.count)
         var lost = false
-        for c in clients where !c.output(raw) { lost = true }
-        if lost { forgetLost() }
-        bytes.withUnsafeBufferPointer { buf in
-            if let base = buf.baseAddress { ghostty_terminal_vt_write(terminal, base, buf.count) }
+        bytes.withUnsafeBytes { raw in
+            for c in clients where !c.output(raw) { lost = true }
         }
+        if lost { forgetLost() }
+        ghostty_terminal_vt_write(terminal, bytes, bytes.count)
     }
 
     /// Set when a clear waits for the parser to be between sequences (under `lock`).
