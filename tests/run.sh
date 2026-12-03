@@ -312,6 +312,11 @@ mkdir -p $PRIVATE/mute-config/libertty
 print 'bell-features = system,attention,title\nprogram-status-sound = blocked:Ping' > $PRIVATE/mute-config/libertty/config
 expect tab-mute 'ui-probe: all passed' env XDG_CONFIG_HOME=$PRIVATE/mute-config \
   $LIBERTTY --ui-probe "$(cat $ROOT/tests/fixtures/tab-mute.txt)" $OUT
+# A program's kitty desktop notification (OSC 99): title and body, chunks
+# joined by their id, a query answered to the program and not shown, and a
+# muted tab keeping it quiet.
+expect kitty-notifications 'ui-probe: all passed' env XDG_CONFIG_HOME=$PRIVATE/empty-config \
+  $LIBERTTY --ui-probe "$(cat $ROOT/tests/fixtures/kitty-notifications.txt)" $OUT
 # Mark Tab as Unread (toggle_tab_unread): a dot till you come back to it.
 expect tab-unread 'ui-probe: all passed' env XDG_CONFIG_HOME=$PRIVATE/empty-config \
   $LIBERTTY --ui-probe "$(sed "s|@ROOT@|$ROOT|g" $ROOT/tests/fixtures/tab-unread.txt)" $OUT
