@@ -519,6 +519,10 @@ expect sidebar-card 'ui-probe: all passed' env XDG_CONFIG_HOME=$PRIVATE/empty-co
 # A background tab's news ring: on its name's line, where its badge says nothing.
 expect sidebar-news 'ui-probe: all passed' env XDG_CONFIG_HOME=$PRIVATE/empty-config \
   $LIBERTTY --ui-probe "$(cat $ROOT/tests/fixtures/sidebar-news.txt)" $OUT
+# A middle click on a sidebar tab's row closes it, as the strip's tabs do:
+# through Close Tab, so a program still running is asked about.
+expect sidebar-middle-click 'ui-probe: all passed' env XDG_CONFIG_HOME=$PRIVATE/empty-config \
+  $LIBERTTY --ui-probe "$(cat $ROOT/tests/fixtures/sidebar-middle-click.txt)" $OUT
 # Jump to the pane that needs you (⌘J).
 expect attention 'ui-probe: all passed' env XDG_CONFIG_HOME=$PRIVATE/empty-config \
   $LIBERTTY --ui-probe "$(cat $ROOT/tests/fixtures/attention.txt)" $OUT

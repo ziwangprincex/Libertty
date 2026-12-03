@@ -24,6 +24,9 @@ import LiberttyCore
 ///                   an alert, a menu — waits on it, and so does the script.
 ///   click:LABEL     the same on the button so titled (or tooltipped), or
 ///                   the text field with that placeholder, wherever it is
+///   middle-click:x,y  a middle press and release at those content coordinates
+///                   (or LABEL: the button so titled), as one closes a tab
+///   middle-click-row:TEXT  a middle click on the sidebar's tab row showing TEXT
 ///   tab:new         open a tab (⌘T goes through the app delegate, which a
 ///                   probe doesn't have); tab:N selects tab N
 ///   wait:SECONDS
@@ -363,6 +366,36 @@ enum UIProbe {
                         }
                         click(x: center.x, y: center.y, in: window)
                         pump(0.2)
+                    case .middleClick(let x, let y):
+                        middleClick(x: x, y: y, in: window)
+                        pump(0.2)
+                    case .middleClickLabeled(let label):
+                        guard let center = reachable(label, in: window) else {
+                            print("FAIL  ui-probe middle-click: \(label) isn't on screen")
+                            failures += 1
+                            continue
+                        }
+                        middleClick(x: center.x, y: center.y, in: window)
+                        pump(0.2)
+                    case .middleClickRow(let text):
+                        // Where the row is now, as click-row finds it: the
+                        // middle button goes to the same spot as a left one.
+                        var spot: NSPoint?
+                        for _ in 0..<15 {
+                            if let rect = controller.sidebar.windowRect(ofRowShowing: text) {
+                                let p = NSPoint(x: rect.minX + 60, y: rect.midY)
+                                if controller.sidebar.rowShowing(text, isAt: p) { spot = p; break }
+                            }
+                            pump(0.2)
+                        }
+                        guard let spot, let content = window.contentView else {
+                            print("FAIL  ui-probe middle-click-row: no row shows \(text) where a click would land")
+                            failures += 1
+                            break
+                        }
+                        let point = content.convert(spot, from: nil)
+                        middleClick(x: point.x, y: content.bounds.height - point.y, in: window)
+                        pump(0.4)
                     case .wait(let seconds):
                         pump(seconds)
                     case .tab(let which):
@@ -2300,7 +2333,7 @@ enum UIProbe {
     }
 
     private enum Step {
-        case key(String), keyEquivalent(String), keyCommand(String), type(String), typeThen(text: String, key: String), click(x: CGFloat, y: CGFloat), clickLabeled(String), wait(Double), tab(String)
+        case key(String), keyEquivalent(String), keyCommand(String), type(String), typeThen(text: String, key: String), click(x: CGFloat, y: CGFloat), clickLabeled(String), middleClick(x: CGFloat, y: CGFloat), middleClickLabeled(String), middleClickRow(String), wait(Double), tab(String)
         case updateInBackground, shot(String), expect(String), expectNot(String), expectPalette(String), expectPaletteNot(String), expectPaletteSelected(String), expectTab(String), expectTabNot(String), sidebarWidth(Double), expectSheetText(String), expectSheetDefault(String), sheetKey(String), pinch(Double), swipe(Double), expectZoomed(Bool), expectSidebarShown(Bool), expectActiveBorder(Bool), expectActivity(String), welcome(Int), trackpadSwipe(Double, Bool)
         case action(String), expectWindows(Int), expectOther(String), takeTab(Int), expectSubtitle(String), expectSelected(String)
         /// Whether the focused pane would have Secure Keyboard Entry on for a
@@ -2417,6 +2450,10 @@ enum UIProbe {
             case "click":
                 let xy = arg.split(separator: ",").compactMap { Double($0) }
                 steps.append(xy.count == 2 ? .click(x: xy[0], y: xy[1]) : .clickLabeled(arg))
+            case "middle-click":
+                let xy = arg.split(separator: ",").compactMap { Double($0) }
+                steps.append(xy.count == 2 ? .middleClick(x: xy[0], y: xy[1]) : .middleClickLabeled(arg))
+            case "middle-click-row": steps.append(.middleClickRow(arg))
             case "wait": steps.append(.wait(Double(arg) ?? 0))
             case "tab": steps.append(.tab(arg))
             case "shot": steps.append(.shot(arg))
@@ -2939,6 +2976,43 @@ enum UIProbe {
         if NSApp.nextEvent(matching: .leftMouseUp, until: Date(), inMode: .default, dequeue: true) != nil {
             target.mouseUp(with: up)
         }
+    }
+
+    /// A middle press and release (both, as a click is) at a point in the
+    /// content from the top-left: the view under it gets them as a real
+    /// middle click's would go.
+    static func middleClick(x: CGFloat, y: CGFloat, in window: NSWindow) {
+        let height = window.contentView?.bounds.height ?? 0
+        let point = NSPoint(x: x, y: height - y)
+        guard let target = window.contentView?.hitTest(point) else {
+            print("middle-click \(Int(x)),\(Int(y)) → nothing")
+            return
+        }
+        print("middle-click \(Int(x)),\(Int(y)) → \(String(describing: type(of: target)))")
+        target.otherMouseDown(with: MiddleButtonEvent(.otherMouseDown, at: point))
+        target.otherMouseUp(with: MiddleButtonEvent(.otherMouseUp, at: point))
+    }
+
+    /// A middle-button event: `NSEvent.mouseEvent` makes left-button ones
+    /// only (its `buttonNumber` is 0 whatever the type), so this stands in
+    /// for a real one with where it happened in the window.
+    private final class MiddleButtonEvent: NSEvent {
+        private let kind: NSEvent.EventType
+        private let at: NSPoint
+
+        init(_ kind: NSEvent.EventType, at point: NSPoint) {
+            self.kind = kind
+            at = point
+            super.init()
+        }
+
+        required init?(coder: NSCoder) { fatalError("not decoded") }
+
+        override var type: NSEvent.EventType { kind }
+        override var locationInWindow: NSPoint { at }
+        override var buttonNumber: Int { 2 }
+        override var clickCount: Int { 1 }
+        override var modifierFlags: NSEvent.ModifierFlags { [] }
     }
 
     private static func terminals(in view: NSView) -> [TerminalView] {
