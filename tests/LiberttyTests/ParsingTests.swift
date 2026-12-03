@@ -40,6 +40,22 @@ struct ParsingTests {
         #expect(Action("new_split:sideways") == nil)
     }
 
+    /// `swap_split`: the pane goto_split goes to, in that direction only
+    /// (a swap with "previous" would name no side).
+    @Test func swapSplitTakesADirection() {
+        #expect(Action("swap_split:left") == .swapSplit(.left))
+        #expect(Action("swap_split:right") == .swapSplit(.right))
+        #expect(Action("swap_split:up") == .swapSplit(.up))
+        #expect(Action("swap_split: down ") == .swapSplit(.down))
+        #expect(Action("swap_split") == nil)
+        #expect(Action("swap_split:previous") == nil)
+        #expect(Action("swap_split:next") == nil)
+        #expect(Action("swap_split:sideways") == nil)
+        for d in ["left", "right", "up", "down"] {
+            #expect(Action("swap_split:\(d)")?.configString == "swap_split:\(d)")
+        }
+    }
+
     @Test func programBadges() {
         #expect(ProgramBadge.forProcess("claude").name == "Claude Code")
         #expect(ProgramBadge.forProcess("-zsh").symbol == "terminal")

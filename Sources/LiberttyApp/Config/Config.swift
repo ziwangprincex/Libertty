@@ -296,6 +296,8 @@ struct Config: Equatable {
     var autocompleteAcceptWord = [Trigger("alt+arrow_right")!]
     /// Trackpad scrolling moves the content by points, not whole rows.
     var scrollSmooth = true
+    /// ⌃ and the wheel over a pane change the text's size, as increase_font_size does.
+    var ctrlScrollZoom = true
     /// Trackpad gestures over a terminal: pinch to zoom a pane, swipe for the sidebar (Rex's).
     var trackpadGestures = true
     var sidebarSwipe = TrackpadGestures.SidebarSwipe.option
@@ -521,6 +523,7 @@ struct Config: Equatable {
         ("autocomplete-accept", "The keys that take autocomplete's suggestion, comma-separated (default arrow_right,end,ctrl+f). Only while one shows: otherwise they reach the program as ever."),
         ("autocomplete-accept-word", "The keys that take the suggestion's next word (default alt+arrow_right)."),
         ("scroll-smooth", "Trackpad scrolling follows your fingers point by point (true) or moves whole rows (false)."),
+        ("ctrl-scroll-zoom", "Hold Control and scroll over a pane to change the text's size by 1 point per line scrolled (a trackpad gathers its points until there is a line's worth). A program that tracks the mouse then gets no wheel report for that scroll: plain scrolling still reaches it. macOS's Accessibility zoom (Use scroll gesture with modifier keys to zoom) takes Control for the whole screen first when it's on, and then Libertty never sees it."),
         ("trackpad-gestures", "Trackpad gestures over a terminal: spread two fingers over a pane of a split to zoom it, pinch to restore it, and swipe sideways, either way, to show or hide the sidebar (sidebar-swipe)."),
         ("sidebar-swipe", "How a two-finger swipe sideways over a terminal shows or hides the sidebar: option (with Option held, the default), swipe (any swipe), or off."),
         ("active-border", "Draw a border round the focused pane of a split (in place of the line along its top), in active-border-color."),
@@ -673,6 +676,7 @@ struct Config: Equatable {
         case "autocomplete-accept": return [autocompleteAccept.map(\.configString).joined(separator: ",")]
         case "autocomplete-accept-word": return [autocompleteAcceptWord.map(\.configString).joined(separator: ",")]
         case "scroll-smooth": return [String(scrollSmooth)]
+        case "ctrl-scroll-zoom": return [String(ctrlScrollZoom)]
         case "trackpad-gestures": return [String(trackpadGestures)]
         case "sidebar-swipe": return [sidebarSwipe.rawValue]
         case "active-border": return [String(activeBorder)]
@@ -1156,6 +1160,9 @@ struct Config: Equatable {
         case "scroll-smooth":
             if reset { scrollSmooth = defaults.scrollSmooth; return nil }
             guard let x = bool() else { return "true or false" }; scrollSmooth = x
+        case "ctrl-scroll-zoom":
+            if reset { ctrlScrollZoom = defaults.ctrlScrollZoom; return nil }
+            guard let x = bool() else { return "true or false" }; ctrlScrollZoom = x
         case "trackpad-gestures":
             if reset { trackpadGestures = defaults.trackpadGestures; return nil }
             guard let x = bool() else { return "true or false" }; trackpadGestures = x

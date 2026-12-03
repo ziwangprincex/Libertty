@@ -1,0 +1,23 @@
+# Reset Input Modes (reset_input_modes, ⌘R): a program that turns on mouse
+# reporting, focus reporting, bracketed paste and kitty's keyboard flags
+# (and hides the cursor) and is then killed -9 leaves them on for the
+# prompt behind it. The action turns them off and shows the cursor, and
+# leaves the screen and scrollback as they are.
+type:sh -c 'printf "\033[?1000h\033[?1004h\033[?2004h\033[>1u\033[?25l"; sleep 0.2; kill -9 $$' &
+key:enter
+wait:1.5
+expect-input-modes:mouse=on,focus=on,paste=on,kitty=1,cursor=off
+# A command at the prompt behind it: its end puts back the modes it found
+# on, so they're still on (the shell never set them).
+type:echo RESET-INPUT-MODES-MARK
+key:enter
+wait:0.6
+expect:RESET-INPUT-MODES-MARK
+expect-input-modes:mouse=on
+action:reset_input_modes
+expect-input-modes:mouse=off,focus=off,paste=off,kitty=0,cursor=on
+# Nothing was cleared: the screen still says what it did.
+expect:RESET-INPUT-MODES-MARK
+# And once more, from nothing on: nothing changes.
+action:reset_input_modes
+expect-input-modes:mouse=off,focus=off,paste=off,kitty=0,cursor=on

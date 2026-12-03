@@ -453,6 +453,13 @@ public final class RemotePTY: TerminalBackend {
         return true
     }
 
+    /// `reset_input_modes`: liberttyd's copy of the terminal has the modes
+    /// too (its answers to queries and its `+send-key` encoding go by them).
+    public func resetInputModes() -> Bool {
+        send(.resetModes, Data("{}".utf8))
+        return true
+    }
+
     /// Dropped while not connected: typing into a link that's down must not
     /// replay later.
     private func send(_ kind: Wire.Kind, _ data: Data) {

@@ -263,6 +263,13 @@ SERIAL=0
 # ⌘K clears liberttyd's copy too (or the history would come back on reattach)
 expect clear-reaches-liberttyd 'before ⌘K: 50, after: [0-2], window: [0-2]$' $LIBERTTY --clear-probe
 expect clear-mid-sequence 'mid-sequence: liberttyd intact, window intact' $LIBERTTY --clear-probe
+# reset_input_modes: what a killed program left on (mouse reporting, focus,
+# bracketed paste, kitty's flags, a hidden cursor) goes off, the screen
+# stays; liberttyd's copy of the terminal is cleared too (--persist).
+expect reset-input-modes 'ui-probe: all passed' env XDG_CONFIG_HOME=$PRIVATE/empty-config \
+  $LIBERTTY --ui-probe "$(cat $ROOT/tests/fixtures/reset-input-modes.txt)" $OUT
+expect reset-input-modes-liberttyd 'ui-probe: all passed' env XDG_CONFIG_HOME=$PRIVATE/empty-config \
+  $LIBERTTY --ui-probe "$(cat $ROOT/tests/fixtures/reset-input-modes.txt)" $OUT --persist
 expect kitty-reattach 'images kept' $LIBERTTY --kitty-reattach-probe $ROOT/tests/fixtures/kitty-image.py
 expect kitty-reattach-placeholder 'images kept' $LIBERTTY --kitty-reattach-probe $ROOT/tests/fixtures/kitty-placeholder.py
 # A playing kitty animation moves on past its frame's gap (its image
@@ -497,6 +504,10 @@ expect settings-window 'ui-probe: all passed' env XDG_CONFIG_HOME=$PRIVATE/setti
 # Panes rearranged by a drag's drop, Split Best Fit; split-autobalance evening them out.
 expect arrange 'ui-probe: all passed' env XDG_CONFIG_HOME=$PRIVATE/empty-config \
   $LIBERTTY --ui-probe "$(cat $ROOT/tests/fixtures/arrange.txt)" $OUT
+# swap_split: the focused pane and the one goto_split would go to trade
+# places; the keyboard stays with the pane that moved.
+expect swap-split 'ui-probe: all passed' env XDG_CONFIG_HOME=$PRIVATE/empty-config \
+  $LIBERTTY --ui-probe "$(cat $ROOT/tests/fixtures/swap-split.txt)" $OUT
 mkdir -p $PRIVATE/balance-config/libertty
 printf 'split-autobalance = true\nconfirm-close = false\n' > $PRIVATE/balance-config/libertty/config
 expect autobalance 'ui-probe: all passed' env XDG_CONFIG_HOME=$PRIVATE/balance-config \
@@ -551,6 +562,15 @@ expect font-styles 'ui-probe: all passed' env XDG_CONFIG_HOME=$PRIVATE/styles-co
 # Trackpad gestures: pinch to zoom a pane, swipe for the sidebar.
 expect gestures 'ui-probe: all passed' env XDG_CONFIG_HOME=$PRIVATE/empty-config \
   $LIBERTTY --ui-probe "$(cat $ROOT/tests/fixtures/gestures.txt)" $OUT
+# Ctrl+scroll zoom (ctrl-scroll-zoom): the text's size, 1 point per line
+# scrolled; plain scrolling still reaches a program tracking the mouse and
+# ⌃+scroll doesn't. Off, ⌃+scroll is the program's wheel report again.
+expect scroll-zoom 'ui-probe: all passed' env XDG_CONFIG_HOME=$PRIVATE/empty-config \
+  $LIBERTTY --ui-probe "$(cat $ROOT/tests/fixtures/scroll-zoom.txt)" $OUT
+mkdir -p $PRIVATE/zoom-off-config/libertty
+printf 'ctrl-scroll-zoom = false\n' > $PRIVATE/zoom-off-config/libertty/config
+expect scroll-zoom-off 'ui-probe: all passed' env XDG_CONFIG_HOME=$PRIVATE/zoom-off-config \
+  $LIBERTTY --ui-probe "$(cat $ROOT/tests/fixtures/scroll-zoom-off.txt)" $OUT
 # Closing where an agent works or waits on you says so by its name.
 expect close-warning 'ui-probe: all passed' env XDG_CONFIG_HOME=$PRIVATE/empty-config \
   $LIBERTTY --ui-probe "$(cat $ROOT/tests/fixtures/close-warning.txt)" $OUT

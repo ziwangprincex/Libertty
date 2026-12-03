@@ -32,6 +32,7 @@ enum ActionDispatcher {
         case .gotoSplit(.next): controller?.focusCycling(forward: true)
         case .gotoSplit(.direction(let d)): controller?.focus(direction(d))
         case .resizeSplit(let d, let n): controller?.resizeSplit(direction(d), by: n)
+        case .swapSplit(let d): controller?.swapFocusedPane(toward: direction(d))
         case .equalizeSplits: controller?.equalizeSplits(nil)
         case .toggleSplitZoom: controller?.toggleZoom()
         case .increaseFontSize(let n):
@@ -55,6 +56,7 @@ enum ActionDispatcher {
             if action == .insertFile { pane.chooseFilesToInsert() } else { pane.choosePhotosToInsert() }
         case .selectAll: view?.selectAll(nil)
         case .clearScreen: view?.clearScreen()
+        case .resetInputModes: view?.resetInputModes()
         case .scrollToTop: view?.scroll { $0.scrollToTop() }
         case .scrollToBottom: view?.scroll { $0.scrollToBottom() }
         case .scrollPageUp: view?.scroll { $0.scroll(pages: -1) }

@@ -447,6 +447,8 @@ public final class DaemonServer {
                 bound?.reply(frame.payload, from: connection)
             case .clear:
                 bound?.requestClear(atPrompt: frame.json["atPrompt"] as? Bool ?? true)
+            case .resetModes:
+                bound?.requestResetModes()
             case .resize:
                 guard frame.payload.count == 8 else { continue }
                 let v = frame.payload.withUnsafeBytes { raw in (0..<4).map { UInt16(littleEndian: raw.loadUnaligned(fromByteOffset: $0 * 2, as: UInt16.self)) } }
@@ -1085,6 +1087,7 @@ final class DaemonSession {
         ghostty_terminal_vt_write(terminal, bytes.baseAddress, bytes.count)
         compressor?.wake()
         if pendingClear != nil { applyPendingClear() }
+        if pendingResetModes { applyPendingResetModes() }
         lastOutput = DispatchTime.now().uptimeNanoseconds
         let reached = promptReached ? takeWaiters { $0.until == .prompt } : []
         promptReached = false
@@ -1468,6 +1471,39 @@ final class DaemonSession {
         applyPendingClear()
     }
 
+    /// A window's `reset_input_modes`: a program that crashed or was killed
+    /// left the mouse, focus or paste modes on (or kitty's keyboard flags).
+    /// Our copy of the terminal has them too — its answers to queries and
+    /// its `+send-key` encoding go by them — so they go here as well. The
+    /// screen and the scrollback stay.
+    func requestResetModes() {
+        lock.lock()
+        defer { lock.unlock() }
+        pendingResetModes = true
+        applyPendingResetModes()
+    }
+
+    /// Set while a reset waits for the parser to be between sequences (under `lock`).
+    private var pendingResetModes = false
+
+    /// Under `lock`.
+    private func applyPendingResetModes() {
+        guard pendingResetModes else { return }
+        var ground = true
+        _ = ghostty_terminal_get(terminal, GHOSTTY_TERMINAL_DATA_VT_GROUND, &ground)
+        guard ground else { return }  // after the next output
+        pendingResetModes = false
+        // As the program would have sent it: every window showing this
+        // session parses the same bytes and clears its copy of the modes too.
+        let bytes = TerminalDefaults.programInputModesResetSequence
+        var lost = false
+        bytes.withUnsafeBytes { raw in
+            for c in clients where !c.output(raw) { lost = true }
+        }
+        if lost { forgetLost() }
+        ghostty_terminal_vt_write(terminal, bytes, bytes.count)
+    }
+
     /// Set when a clear waits for the parser to be between sequences (under `lock`).
     private var pendingClear: Bool?
 
@@ -1829,6 +1865,49 @@ public enum TerminalDefaults {
         out.pointee.cell_width = width / UInt32(cols)
         out.pointee.cell_height = height / UInt32(rows)
         return true
+    }
+
+    /// The modes a program turns on to read the mouse and the keyboard its
+    /// own way: the four mouse reporting modes, focus reporting and
+    /// bracketed paste. A program that ends properly turns them off; one
+    /// that is killed or crashes leaves them on, and `reset_input_modes`
+    /// turns them off (`clearProgramInputModes`).
+    public static let programInputModes: [UInt16] = [9, 1000, 1002, 1003, 1004, 2004]
+
+    /// The sequence that sets the kitty keyboard flags to `flags`: all of
+    /// them, to these (CSI = flags ; 1 u).
+    public static func kittyKeyboardSequence(_ flags: UInt8) -> [UInt8] { Array("\u{1b}[=\(flags);1u".utf8) }
+
+    /// The bytes a program would send to turn the modes off, show the
+    /// cursor and clear the kitty keyboard flags: liberttyd forwards them to
+    /// every window showing the session, so each terminal parses the reset
+    /// rather than being told about it.
+    public static var programInputModesResetSequence: [UInt8] {
+        var sequence = ""
+        for number in programInputModes { sequence += "\u{1b}[?\(number)l" }
+        sequence += "\u{1b}[?25h" + "\u{1b}[=0;1u"
+        return Array(sequence.utf8)
+    }
+
+    /// `reset_input_modes`: turn off what a program that crashed or was
+    /// killed left on — the mouse reporting modes, focus reporting and
+    /// bracketed paste — and show the cursor a program hid (DECTCEM). The
+    /// screen and the scrollback stay as they are (Clear Screen clears
+    /// those). Returns 0 when the kitty keyboard flags are still set: they
+    /// go only by their own sequence, which the caller writes once the
+    /// parser is between sequences (nil: nothing to clear).
+    public static func clearProgramInputModes(_ terminal: GhosttyTerminal) -> UInt8? {
+        // Through the mode setter: nothing goes to the program, and the
+        // parser needn't be between sequences for a mode.
+        for number in programInputModes {
+            var config = GhosttyTerminalModeConfig(mode: ghostty_mode_new(number, false), value: false)
+            _ = ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_MODE, &config)
+        }
+        var cursor = GhosttyTerminalModeConfig(mode: ghostty_mode_new(25, false), value: true)
+        _ = ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_MODE, &cursor)
+        var flags: UInt8 = 0
+        _ = ghostty_terminal_get(terminal, GHOSTTY_TERMINAL_DATA_KITTY_KEYBOARD_FLAGS, &flags)
+        return flags == 0 ? nil : 0
     }
 }
 

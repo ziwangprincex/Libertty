@@ -1,0 +1,51 @@
+# Swap Split (swap_split:left|right|up|down): the focused pane and the one
+# goto_split would go to trade places, each place keeping its size, and the
+# keyboard stays with the pane that moved. Nothing on that side: a beep,
+# nothing changes. (b is the focused pane in the first swap.)
+type:printf '\033]2;ONE\a'; sleep 600
+key:enter
+key:cmd+d
+wait:0.6
+type:printf '\033]2;TWO\a'; sleep 600
+key:enter
+key:cmd+shift+d
+wait:0.6
+type:printf '\033]2;THREE\a'; sleep 600
+key:enter
+wait:0.4
+# ONE | TWO / THREE. (This first expect-layout names them a=ONE, b=TWO,
+# c=THREE, and the names stay with the panes as they move.)
+expect-layout:h50(a,v50(b,c))
+expect-selected:THREE
+# THREE has nothing to its right: a beep, and the split is as it was.
+action:swap_split:right
+expect-layout:h50(a,v50(b,c))
+expect-selected:THREE
+# Up: TWO and THREE trade places.
+action:swap_split:up
+expect-layout:h50(a,v50(c,b))
+expect-selected:THREE
+expect-focus:2
+# Left: THREE (top right now) trades with ONE, the left half.
+action:swap_split:left
+expect-layout:h50(c,v50(a,b))
+expect-selected:THREE
+expect-focus:1
+# Below the left half there's nothing either.
+action:swap_split:down
+expect-layout:h50(c,v50(a,b))
+expect-selected:THREE
+# Right: back the other way.
+action:swap_split:right
+expect-layout:h50(a,v50(c,b))
+expect-selected:THREE
+expect-focus:2
+# Down: THREE trades with TWO, and back up again.
+action:swap_split:down
+expect-layout:h50(a,v50(b,c))
+expect-selected:THREE
+expect-focus:3
+action:swap_split:up
+expect-layout:h50(a,v50(c,b))
+expect-selected:THREE
+expect-focus:2

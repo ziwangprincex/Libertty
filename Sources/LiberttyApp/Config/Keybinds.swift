@@ -224,9 +224,9 @@ enum Action: Equatable {
     case newWindow, newTab, newSplit(Direction), newSplitAuto
     case closeSurface, closeTab, closeWindow, closeAllWindows
     case previousTab, nextTab, gotoTab(Int), lastTab
-    case gotoSplit(SplitTarget), resizeSplit(Direction, Int), equalizeSplits, toggleSplitZoom
+    case gotoSplit(SplitTarget), resizeSplit(Direction, Int), swapSplit(Direction), equalizeSplits, toggleSplitZoom
     case increaseFontSize(Double), decreaseFontSize(Double), resetFontSize
-    case copyToClipboard, pasteFromClipboard, selectAll, clearScreen
+    case copyToClipboard, pasteFromClipboard, selectAll, clearScreen, resetInputModes
     /// Files (or photos and videos from Photos) picked in a panel, typed into the pane as a drop types them.
     case insertFile, insertPhoto
     case scrollToTop, scrollToBottom, scrollPageUp, scrollPageDown, scrollPageLines(Int), jumpToPrompt(Int)
@@ -268,6 +268,7 @@ enum Action: Equatable {
         ("reset_font_size", .resetFontSize),
         ("copy_to_clipboard", .copyToClipboard), ("paste_from_clipboard", .pasteFromClipboard),
         ("select_all", .selectAll), ("clear_screen", .clearScreen),
+        ("reset_input_modes", .resetInputModes),
         ("insert_file", .insertFile), ("insert_photo", .insertPhoto),
         ("scroll_to_top", .scrollToTop), ("scroll_to_bottom", .scrollToBottom),
         ("scroll_page_up", .scrollPageUp), ("scroll_page_down", .scrollPageDown),
@@ -362,6 +363,11 @@ enum Action: Equatable {
             let amount = p.count > 1 ? Int(p[1]) : 10
             guard let amount, amount > 0 else { return nil }
             self = .resizeSplit(d, amount)
+        case "swap_split":
+            // The pane goto_split goes to, and the two trade places.
+            guard let a = arg?.trimmingCharacters(in: .whitespaces), let d = Direction(rawValue: a.lowercased())
+            else { return nil }
+            self = .swapSplit(d)
         case "increase_font_size": guard let n = number(1), n > 0 else { return nil }; self = .increaseFontSize(n)
         case "decrease_font_size": guard let n = number(1), n > 0 else { return nil }; self = .decreaseFontSize(n)
         case "scroll_page_lines": guard let n = integer(), n != 0 else { return nil }; self = .scrollPageLines(n)
@@ -397,6 +403,7 @@ enum Action: Equatable {
         case .gotoSplit(.next): return "goto_split:next"
         case .gotoSplit(.direction(let d)): return "goto_split:\(d.rawValue)"
         case .resizeSplit(let d, let n): return "resize_split:\(d.rawValue),\(n)"
+        case .swapSplit(let d): return "swap_split:\(d.rawValue)"
         case .increaseFontSize(let n): return "increase_font_size:\(Self.format(n))"
         case .decreaseFontSize(let n): return "decrease_font_size:\(Self.format(n))"
         case .scrollPageLines(let n): return "scroll_page_lines:\(n)"
@@ -430,6 +437,7 @@ enum Action: Equatable {
         ("goto_tab:N", "Select tab N"), ("last_tab", "Select the last tab"),
         ("goto_split:left|right|up|down|previous|next", "Focus another pane"),
         ("resize_split:DIRECTION,POINTS", "Move the divider of the focused pane, e.g. resize_split:right,20"),
+        ("swap_split:left|right|up|down", "Trade places with the pane on that side (the one goto_split goes to); the keyboard stays with the pane you moved"),
         ("equalize_splits", "Make every split even"), ("toggle_split_zoom", "Let the focused pane fill the window, or undo"),
         ("increase_font_size:N", "Bigger text by N points"), ("decrease_font_size:N", "Smaller text by N points"),
         ("reset_font_size", "Back to the configured font size"),
@@ -437,6 +445,7 @@ enum Action: Equatable {
         ("insert_file", "Pick files or folders and type their quoted paths into the focused pane, as dropping them would (on a host's pane they're uploaded there first)"),
         ("insert_photo", "Pick photos and videos from your Photos library: each is saved as a file, its path typed into the focused pane as insert_file does"),
         ("clear_screen", "Clear the screen and scrollback; the shell redraws its prompt"),
+        ("reset_input_modes", "Turn off what a program that crashed or was killed left on (mouse reporting, focus reporting, bracketed paste, kitty's keyboard flags) and show the cursor again; the screen and scrollback stay as they are"),
         ("scroll_to_top", "Scroll to the start of the scrollback"), ("scroll_to_bottom", "Scroll back to the prompt"),
         ("scroll_page_up", "Scroll up a page"), ("scroll_page_down", "Scroll down a page"),
         ("scroll_page_lines:N", "Scroll N lines (negative is up)"),
@@ -619,6 +628,7 @@ struct Keybinds: Equatable {
             "cmd+g=navigate_search:next", "cmd+shift+g=navigate_search:previous",
             "cmd+ctrl+s=toggle_sidebar", "cmd+alt+i=toggle_inspector",
             "cmd+c=copy_to_clipboard", "cmd+v=paste_from_clipboard", "cmd+a=select_all", "cmd+k=clear_screen",
+            "cmd+r=reset_input_modes",
             "cmd+equal=increase_font_size:1", "cmd+plus=increase_font_size:1",
             "cmd+minus=decrease_font_size:1", "cmd+0=reset_font_size",
             "cmd+n=new_window", "cmd+t=new_tab",

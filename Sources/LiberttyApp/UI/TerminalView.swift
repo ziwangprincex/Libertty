@@ -62,6 +62,9 @@ final class TerminalView: NSView, NSTextInputClient, NSMenuItemValidation, Pendi
     /// content is moved up, in points (0 ≤ it < a row).
     private(set) var smoothOffset: CGFloat = 0
     var smoothScrolling = true
+    /// `ctrl-scroll-zoom`: ⌃ and the wheel change the text's size.
+    var zoomsOnControlScroll = true
+    private var zoomScroll = ScrollZoom()
     /// `trackpad-gestures` and `sidebar-swipe`, and where this gesture has got to.
     private var gestures = true
     private var sidebarSwipe = TrackpadGestures.SidebarSwipe.option
@@ -197,6 +200,7 @@ final class TerminalView: NSView, NSTextInputClient, NSMenuItemValidation, Pendi
         hideMouseWhileTyping = config.mouseHideWhileTyping
         smoothScrolling = config.scrollSmooth
         if !smoothScrolling { setSmoothOffset(0) }
+        zoomsOnControlScroll = config.ctrlScrollZoom
         gestures = config.trackpadGestures
         sidebarSwipe = config.sidebarSwipe
 
@@ -1469,6 +1473,14 @@ final class TerminalView: NSView, NSTextInputClient, NSMenuItemValidation, Pendi
         setNeedsRender(force: true)
     }
 
+    /// Turn off what a program that crashed or was killed left on: mouse
+    /// reporting, focus reporting, bracketed paste, kitty's keyboard flags;
+    /// and show the cursor it hid. The screen stays (that's Clear Screen).
+    func resetInputModes() {
+        session.resetInputModes()
+        setNeedsRender(force: true)
+    }
+
     func scroll(_ body: (TerminalSession) -> Void) {
         body(session)
         noteHandScroll()
@@ -1506,6 +1518,10 @@ final class TerminalView: NSView, NSTextInputClient, NSMenuItemValidation, Pendi
 
     private var pressedButtons = Set<Int>()
 
+    /// How many mouse reports went to the program (the UI probe: a wheel
+    /// with Control held is not one).
+    private(set) var mouseReports = 0
+
     /// Programs that track the mouse get the events; Shift bypasses them so
     /// text can still be selected (Otty's default bypass modifier).
     private func reportsMouse(_ event: NSEvent) -> Bool {
@@ -1513,6 +1529,7 @@ final class TerminalView: NSView, NSTextInputClient, NSMenuItemValidation, Pendi
     }
 
     private func report(_ event: NSEvent, _ action: GhosttyMouseAction, button: GhosttyMouseButton?) {
+        mouseReports += 1
         let p = convert(event.locationInWindow, from: nil)
         let scale = metalLayer.contentsScale
         let pad = padding
@@ -2339,6 +2356,15 @@ final class TerminalView: NSView, NSTextInputClient, NSMenuItemValidation, Pendi
     // MARK: Scrolling
 
     override func scrollWheel(with event: NSEvent) {
+        // ⌃ and the wheel: the text's size, never the program's (a
+        // program tracking the mouse gets a modified wheel report otherwise;
+        // see ctrl-scroll-zoom).
+        if zoomsOnControlScroll, event.modifierFlags.contains(.control) {
+            let steps = zoomScroll.steps(delta: event.scrollingDeltaY, precise: event.hasPreciseScrollingDeltas,
+                                         momentum: !event.momentumPhase.isEmpty, rowHeight: cellSizePoints.height)
+            if steps != 0 { adjustFontSize(by: steps) }
+            return
+        }
         if sidebarSwipeScroll(event) { return }
         let rowHeight = cellSizePoints.height
         if smoothScrolling, event.hasPreciseScrollingDeltas, !reportsMouse(event), !session.isAlternateScreen {

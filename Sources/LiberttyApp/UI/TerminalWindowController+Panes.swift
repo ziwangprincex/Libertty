@@ -260,6 +260,19 @@ extension TerminalWindowController {
         }
     }
 
+    /// `swap_split`: the focused pane and the one goto_split would go to,
+    /// toward `direction`, trade places — each keeps its size. The keyboard
+    /// stays with the pane that moved (`+swap-pane` with the pane itself).
+    /// Nothing there to trade with: a beep, and nothing changes.
+    func swapFocusedPane(toward direction: SplitContainerView.Direction) {
+        guard let container = selectedTab.container, let focused = focusedLeaf,
+              let other = container.neighbor(of: focused, direction) else { return NSSound.beep() }
+        container.swap(focused, with: other)
+        // The pane is still the tab's focused one; the first responder (and
+        // the active border) follow it to its new place.
+        focusLeaf(focused)
+    }
+
     // MARK: Parking
 
     /// The focused pane can be parked: another terminal stays in view.
