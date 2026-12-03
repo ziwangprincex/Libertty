@@ -449,7 +449,6 @@ public final class DaemonServer {
                 bound?.requestClear(atPrompt: frame.json["atPrompt"] as? Bool ?? true)
             case .resetModes:
                 bound?.requestResetModes()
-                connection.send(.result, json: ["ok": true])
             case .resize:
                 guard frame.payload.count == 8 else { continue }
                 let v = frame.payload.withUnsafeBytes { raw in (0..<4).map { UInt16(littleEndian: raw.loadUnaligned(fromByteOffset: $0 * 2, as: UInt16.self)) } }
