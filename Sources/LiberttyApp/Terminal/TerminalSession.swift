@@ -128,6 +128,10 @@ final class TerminalSession {
     /// Under `lock`.
     private var kittyFlagsPending: UInt8?
     private var kittyFlagsLeftBehind: UInt8 = 0
+    /// `reset_input_modes` asked for no kitty flags, and the parser was
+    /// mid-sequence: the clearing sequence goes once it's between them.
+    /// Under `lock`.
+    private var kittyFlagsResetPending = false
     /// OSC 52 policy (`clipboard-read`, `clipboard-write`); under `lock`.
     private var clipboardRead = false
     private var clipboardWrite = true
@@ -1461,11 +1465,53 @@ final class TerminalSession {
         kittyFlagsPending = saved.restore(terminal)
     }
 
+    /// `reset_input_modes`: turn off what a program that crashed or was
+    /// killed left on — mouse reporting, focus reporting, bracketed paste
+    /// and the kitty keyboard flags — and show the cursor a program hid
+    /// (DECTCEM). The screen and the scrollback stay (clear_screen clears
+    /// those). Bracketed paste goes off too: a shell that wants it turns it
+    /// on again at its next prompt (zsh, bash and fish all do).
+    /// liberttyd keeps its own copy of the terminal, and its modes answer
+    /// queries and encode `+send-key` while no window shows the pane: it is
+    /// asked to clear them as well.
+    func resetInputModes() {
+        lock.withLock {
+            let kitty = TerminalDefaults.clearProgramInputModes(terminal)
+            // Whatever a killed program's end put back, this supersedes.
+            kittyFlagsPending = nil
+            kittyFlagsLeftBehind = 0
+            if let kitty {
+                var ground = false
+                _ = ghostty_terminal_get(terminal, GHOSTTY_TERMINAL_DATA_VT_GROUND, &ground)
+                if ground {
+                    let bytes = InputModes.kittySequence(kitty)
+                    ghostty_terminal_vt_write(terminal, bytes, bytes.count)
+                } else {
+                    kittyFlagsResetPending = true
+                }
+            }
+        }
+        markRenderPending()
+        _ = pty?.resetInputModes()
+    }
+
     /// Kitty keyboard flags a killed program left on, put back once the
     /// parser is between sequences: a callback must not write to its own
     /// terminal, and these flags are only set by the sequence that sets
     /// them. The caller holds `lock`.
     private func writePendingKittyFlags() {
+        if kittyFlagsResetPending {
+            var ground = false
+            _ = ghostty_terminal_get(terminal, GHOSTTY_TERMINAL_DATA_VT_GROUND, &ground)
+            guard ground else { return }
+            kittyFlagsResetPending = false
+            // The shell set its own in the same read (fish's at its prompt):
+            // those stand, as they do after a killed program's end.
+            guard InputModes.kittyFlags(terminal) != 0 else { return }
+            let bytes = InputModes.kittySequence(0)
+            ghostty_terminal_vt_write(terminal, bytes, bytes.count)
+            return
+        }
         guard let flags = kittyFlagsPending else { return }
         var ground = false
         _ = ghostty_terminal_get(terminal, GHOSTTY_TERMINAL_DATA_VT_GROUND, &ground)
@@ -1478,8 +1524,15 @@ final class TerminalSession {
         ghostty_terminal_vt_write(terminal, bytes, bytes.count)
     }
 
-    /// The input modes as they stand (the UI probe).
-    var inputModeSummary: [String: String] { lock.withLock { InputModes.read(terminal).summary } }
+    /// The input modes as they stand (the UI probe), and the cursor a
+    /// program may have hidden (DECTCEM): `reset_input_modes` brings it back.
+    var inputModeSummary: [String: String] {
+        lock.withLock {
+            var summary = InputModes.read(terminal).summary
+            summary["cursor"] = InputModes.isOn(terminal, 25) ? "on" : "off"
+            return summary
+        }
+    }
 
     fileprivate func desktopNotification(title: String, body: String) {
         DispatchQueue.main.async { [weak self] in

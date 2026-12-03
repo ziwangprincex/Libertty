@@ -1469,6 +1469,14 @@ final class TerminalView: NSView, NSTextInputClient, NSMenuItemValidation, Pendi
         setNeedsRender(force: true)
     }
 
+    /// Turn off what a program that crashed or was killed left on: mouse
+    /// reporting, focus reporting, bracketed paste, kitty's keyboard flags;
+    /// and show the cursor it hid. The screen stays (that's Clear Screen).
+    func resetInputModes() {
+        session.resetInputModes()
+        setNeedsRender(force: true)
+    }
+
     func scroll(_ body: (TerminalSession) -> Void) {
         body(session)
         noteHandScroll()

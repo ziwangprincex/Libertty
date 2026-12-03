@@ -1,4 +1,5 @@
 import CGhosttyVt
+import LiberttyCore
 
 /// The modes a program turns on to read the mouse and the keyboard its own
 /// way: mouse reporting, focus reporting, bracketed paste and the kitty
@@ -27,7 +28,7 @@ struct InputModes: Equatable {
     /// mouse reporting modes, focus reporting and bracketed paste. The
     /// mouse formats (1005, 1006, 1015, 1016) are left alone: they say how
     /// a report reads, and with no reporting on there is none to read.
-    static let watched: [UInt16] = [9, 1000, 1002, 1003, 1004, 2004]
+    static let watched = TerminalDefaults.programInputModes
 
     /// What the terminal has now. The caller holds the session's lock.
     static func read(_ terminal: GhosttyTerminal) -> InputModes {
@@ -44,7 +45,7 @@ struct InputModes: Equatable {
         return flags
     }
 
-    private static func isOn(_ terminal: GhosttyTerminal, _ number: UInt16) -> Bool {
+    static func isOn(_ terminal: GhosttyTerminal, _ number: UInt16) -> Bool {
         var config = GhosttyTerminalModeConfig(mode: ghostty_mode_new(number, false), value: false)
         _ = ghostty_terminal_get(terminal, GHOSTTY_TERMINAL_DATA_MODE, &config)
         return config.value
@@ -67,7 +68,7 @@ struct InputModes: Equatable {
 
     /// The sequence that sets the kitty keyboard flags to `flags`: all of
     /// them, to these (CSI = flags ; 1 u).
-    static func kittySequence(_ flags: UInt8) -> [UInt8] { Array("\u{1b}[=\(flags);1u".utf8) }
+    static func kittySequence(_ flags: UInt8) -> [UInt8] { TerminalDefaults.kittyKeyboardSequence(flags) }
 
     /// What the UI probe checks: whether the mouse is reported at all,
     /// focus reporting, bracketed paste, and the kitty keyboard flags.

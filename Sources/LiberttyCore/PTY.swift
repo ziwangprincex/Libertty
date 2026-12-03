@@ -52,10 +52,15 @@ public protocol TerminalBackend: AnyObject {
     /// sends every window the same clear at the same point of the output);
     /// false when the window must clear its own terminal.
     func clear(atPrompt: Bool) -> Bool
+    /// `reset_input_modes`: the program left the mouse, focus or paste modes
+    /// (or kitty's keyboard flags) on. True when the backend keeps a copy of
+    /// the terminal of its own (liberttyd) and has cleared them there too.
+    func resetInputModes() -> Bool
 }
 
 extension TerminalBackend {
     public func clear(atPrompt: Bool) -> Bool { false }
+    public func resetInputModes() -> Bool { false }
 }
 
 /// How the terminal hands typing to its program (Rex's `modes`).

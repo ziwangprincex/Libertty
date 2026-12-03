@@ -608,6 +608,7 @@ final class CommandPalette: NSObject, NSTextFieldDelegate, NSTableViewDataSource
         }
         command("Select All", .selectAll, "selection.pin.in.out")
         command("Clear Screen and Scrollback", .clearScreen, "clear")
+        command("Reset Input Modes", .resetInputModes, "arrow.counterclockwise")
         command("Undo Close", .undo, "arrow.uturn.backward")
         command("Scroll to Top", .scrollToTop, "arrow.up.to.line")
         command("Scroll to Bottom", .scrollToBottom, "arrow.down.to.line")

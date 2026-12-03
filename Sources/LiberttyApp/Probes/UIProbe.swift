@@ -1258,8 +1258,9 @@ enum UIProbe {
                     case .expectInputModes(let want):
                         // `mouse=off,focus=off,paste=on,kitty=0`: the modes a
                         // program turns on to read the mouse and the keyboard
-                        // its own way, as the focused pane has them now. Only
-                        // the ones named are checked.
+                        // its own way, and whether the cursor shows (a program
+                        // that hid it, DECTCEM), as the focused pane has them
+                        // now. Only the ones named are checked.
                         let now = controller.focusedTerminal.session.inputModeSummary
                         let wrong = want.split(separator: ",").map { pair -> String in
                             let p = pair.split(separator: "=", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }

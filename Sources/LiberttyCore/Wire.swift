@@ -66,6 +66,8 @@ public enum Wire {
                               // to lost the screen (`recovered` in `attached`): it goes on from there
         case listPorts = 29   // {id?} → result {ok, sessions: [SessionPorts]}: the TCP ports a session's
                               // programs listen on, scanned now (every session's without id)
+        case resetModes = 30  // {}: a program left the mouse, focus or paste modes on (or kitty's flags):
+                              // clear them; the screen and scrollback stay
         case upload = 40      // header {batch, path} | the file's bytes: kept where liberttyd runs → result {ok, path}
 
         // liberttyd → its guardian (DaemonGuardian), after hello/welcome:

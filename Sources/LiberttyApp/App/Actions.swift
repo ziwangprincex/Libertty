@@ -56,6 +56,7 @@ enum ActionDispatcher {
             if action == .insertFile { pane.chooseFilesToInsert() } else { pane.choosePhotosToInsert() }
         case .selectAll: view?.selectAll(nil)
         case .clearScreen: view?.clearScreen()
+        case .resetInputModes: view?.resetInputModes()
         case .scrollToTop: view?.scroll { $0.scrollToTop() }
         case .scrollToBottom: view?.scroll { $0.scrollToBottom() }
         case .scrollPageUp: view?.scroll { $0.scroll(pages: -1) }

@@ -25,10 +25,10 @@ import Testing
         let s = try session()
         s.show(promptMark + "vim\u{1b}]133;C\u{07}")
         s.show(programModes)
-        #expect(s.inputModeSummary == ["mouse": "on", "focus": "on", "paste": "on", "kitty": "1"])
+        #expect(s.inputModeSummary == ["mouse": "on", "focus": "on", "paste": "on", "kitty": "1", "cursor": "on"])
         // Killed: nothing of its own goes out, only the shell's own mark.
         s.show("\u{1b}]133;D;137\u{07}")
-        #expect(s.inputModeSummary == ["mouse": "off", "focus": "off", "paste": "off", "kitty": "0"])
+        #expect(s.inputModeSummary == ["mouse": "off", "focus": "off", "paste": "off", "kitty": "0", "cursor": "on"])
     }
 
     /// vim and htop draw on the alternate screen, and a killed one never
@@ -40,7 +40,7 @@ import Testing
         s.show("\u{1b}[?1049h" + programModes)
         #expect(s.isAlternateScreen)
         s.show("\u{1b}]133;D;137\u{07}")
-        #expect(s.inputModeSummary == ["mouse": "off", "focus": "off", "paste": "off", "kitty": "0"])
+        #expect(s.inputModeSummary == ["mouse": "off", "focus": "off", "paste": "off", "kitty": "0", "cursor": "on"])
     }
 
     /// What the shell had before the command is what comes back: fish turns
@@ -57,7 +57,7 @@ import Testing
         #expect(s.inputModeSummary["kitty"] == "1")
         s.show("\u{1b}]133;D;137\u{07}")
         // Back to the shell's, not off.
-        #expect(s.inputModeSummary == ["mouse": "off", "focus": "off", "paste": "on", "kitty": "5"])
+        #expect(s.inputModeSummary == ["mouse": "off", "focus": "off", "paste": "on", "kitty": "5", "cursor": "on"])
     }
 
     /// The shell's end mark, its prompt and its own kitty flags in one read
@@ -78,7 +78,7 @@ import Testing
         s.show(promptMark + "vim\u{1b}]133;C\u{07}" + programModes)
         #expect(s.inputModeSummary["mouse"] == "on")
         s.show("\r\n" + promptMark)
-        #expect(s.inputModeSummary == ["mouse": "off", "focus": "off", "paste": "off", "kitty": "0"])
+        #expect(s.inputModeSummary == ["mouse": "off", "focus": "off", "paste": "off", "kitty": "0", "cursor": "on"])
     }
 
     /// A program that turns them off itself is left alone: the modes it set
@@ -105,7 +105,7 @@ import Testing
         s.show(programModes)
         s.show(promptMark + "ls\u{1b}]133;C\u{07}")
         s.show("\u{1b}]133;D;0\u{07}")
-        #expect(s.inputModeSummary == ["mouse": "off", "focus": "off", "paste": "off", "kitty": "0"])
+        #expect(s.inputModeSummary == ["mouse": "off", "focus": "off", "paste": "off", "kitty": "0", "cursor": "on"])
     }
 
     /// Without the shell's marks there is nothing to go back to, and
@@ -115,6 +115,36 @@ import Testing
         s.show(programModes)
         #expect(s.inputModeSummary["mouse"] == "on")
         #expect(s.inputModeSummary["kitty"] == "1")
+    }
+
+    /// `reset_input_modes`: what a program crashed with on goes off, the
+    /// cursor it hid comes back, and the screen and scrollback stay as they
+    /// were (that's what clear_screen is for).
+    @Test func resetTurnsOffWhatAProgramLeftOn() throws {
+        let s = try session()
+        s.show(promptMark + "vim\u{1b}]133;C\u{07}")
+        s.show(programModes + "\u{1b}[?25l" + "A7\r\n")
+        #expect(s.inputModeSummary == ["mouse": "on", "focus": "on", "paste": "on", "kitty": "1", "cursor": "off"])
+        #expect(s.scrollbackText().contains("A7"))
+        s.resetInputModes()
+        #expect(s.inputModeSummary == ["mouse": "off", "focus": "off", "paste": "off", "kitty": "0", "cursor": "on"])
+        // Nothing written to the program and nothing cleared on the screen.
+        #expect(s.scrollbackText().contains("A7"))
+    }
+
+    /// A reset asked for in the middle of an escape sequence waits for the
+    /// sequence's end before the kitty flags go (a parse can't write into
+    /// its own terminal), and every mode is off meanwhile.
+    @Test func resetMidSequenceWaitsForTheEnd() throws {
+        let s = try session()
+        s.show(programModes)
+        s.show("\u{1b}[?10")  // a read that ended inside a sequence
+        s.resetInputModes()
+        #expect(s.inputModeSummary["mouse"] == "off")
+        #expect(s.inputModeSummary["kitty"] == "1")
+        s.show("04h")  // what the sequence was going to say still lands
+        #expect(s.inputModeSummary["focus"] == "on")
+        #expect(s.inputModeSummary["kitty"] == "0")
     }
 
     /// Each of the four mouse reporting modes is noticed, and X10 (mode 9)

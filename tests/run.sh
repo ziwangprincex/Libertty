@@ -263,6 +263,13 @@ SERIAL=0
 # ⌘K clears liberttyd's copy too (or the history would come back on reattach)
 expect clear-reaches-liberttyd 'before ⌘K: 50, after: [0-2], window: [0-2]$' $LIBERTTY --clear-probe
 expect clear-mid-sequence 'mid-sequence: liberttyd intact, window intact' $LIBERTTY --clear-probe
+# reset_input_modes: what a killed program left on (mouse reporting, focus,
+# bracketed paste, kitty's flags, a hidden cursor) goes off, the screen
+# stays; liberttyd's copy of the terminal is cleared too (--persist).
+expect reset-input-modes 'ui-probe: all passed' env XDG_CONFIG_HOME=$PRIVATE/empty-config \
+  $LIBERTTY --ui-probe "$(cat $ROOT/tests/fixtures/reset-input-modes.txt)" $OUT
+expect reset-input-modes-liberttyd 'ui-probe: all passed' env XDG_CONFIG_HOME=$PRIVATE/empty-config \
+  $LIBERTTY --ui-probe "$(cat $ROOT/tests/fixtures/reset-input-modes.txt)" $OUT --persist
 expect kitty-reattach 'images kept' $LIBERTTY --kitty-reattach-probe $ROOT/tests/fixtures/kitty-image.py
 expect kitty-reattach-placeholder 'images kept' $LIBERTTY --kitty-reattach-probe $ROOT/tests/fixtures/kitty-placeholder.py
 # Shift+2 must reach the program as "@", not "2", in legacy and kitty
