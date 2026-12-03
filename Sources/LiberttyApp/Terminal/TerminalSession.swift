@@ -1234,6 +1234,10 @@ final class TerminalSession {
         set(GHOSTTY_TERMINAL_OPT_PROGRESS_REPORT, unsafeBitCast(onProgressReport, to: UnsafeRawPointer.self))
         set(GHOSTTY_TERMINAL_OPT_CLIPBOARD_WRITE, unsafeBitCast(onClipboardWrite, to: UnsafeRawPointer.self))
         set(GHOSTTY_TERMINAL_OPT_CLIPBOARD_READ, unsafeBitCast(onClipboardRead, to: UnsafeRawPointer.self))
+        // CSI 14/16/18/19 t and in-band size reports (mode 2048), as neovim
+        // and image viewers ask. Reports on a resize come from libghostty
+        // itself once this is set.
+        set(GHOSTTY_TERMINAL_OPT_SIZE, unsafeBitCast(onSizeReport, to: UnsafeRawPointer.self))
         // OSC 7502 (SurfaceProtocol), among the sequences libghostty-vt leaves to us.
         SurfaceStore.install(on: terminal)
 
@@ -1325,6 +1329,12 @@ final class TerminalSession {
     fileprivate func writeToPty(_ data: UnsafePointer<UInt8>, _ len: Int) {
         let bytes = Data(bytes: data, count: len)
         if pasting { pty?.write(bytes) } else { pty?.writeReply(bytes) }
+    }
+
+    /// A size report (CSI 14/16/18/19 t, mode 2048), as liberttyd's copy
+    /// answers it (`TerminalDefaults.sizeReport`).
+    fileprivate func sizeReport(_ out: UnsafeMutablePointer<GhosttySizeReportSize>) -> Bool {
+        TerminalDefaults.sizeReport(terminal, out)
     }
 
     fileprivate func titleDidChange() {
@@ -1762,6 +1772,11 @@ private let onSemanticPrompt: GhosttyTerminalSemanticPromptFn = { _, userdata, e
 
 private let onReset: GhosttyTerminalResetFn = { _, userdata in
     session(userdata)?.didReset()
+}
+
+private let onSizeReport: GhosttyTerminalSizeFn = { _, userdata, out in
+    guard let out, let s = session(userdata) else { return false }
+    return s.sizeReport(out)
 }
 
 private let onPwdChanged: GhosttyTerminalPwdChangedFn = { _, userdata in

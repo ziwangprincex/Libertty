@@ -996,6 +996,10 @@ final class DaemonSession {
                                  unsafeBitCast(daemonProgramStatus, to: UnsafeRawPointer.self))
         _ = ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_PROGRESS_REPORT,
                                  unsafeBitCast(daemonProgressReport, to: UnsafeRawPointer.self))
+        // CSI 14/16/18/19 t while no window is attached (mode 2048 reports on
+        // resize then come from libghostty itself).
+        _ = ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_SIZE,
+                                 unsafeBitCast(daemonSizeReport, to: UnsafeRawPointer.self))
         TerminalDefaults.apply(to: terminal, scrollback: scrollback)
         KittyGraphics.enableForDaemon(on: terminal)
         // Snapshots must work mid-sequence: remember unfinished input.
@@ -1333,6 +1337,12 @@ final class DaemonSession {
         if let p = primary, let window = clients.first(where: { $0.connection === p }), !window.isBehind { return }
         if primary == nil, !clients.isEmpty { return }
         pty.writeReply(Data(bytes: data, count: len))
+    }
+
+    /// A size report (CSI 14/16/18/19 t, mode 2048), answered through
+    /// `terminalWantsToReply` so an attached window's copy answers instead.
+    fileprivate func sizeReport(_ out: UnsafeMutablePointer<GhosttySizeReportSize>) -> Bool {
+        TerminalDefaults.sizeReport(terminal, out)
     }
 
     // MARK: Clients (connection threads)
@@ -1769,6 +1779,14 @@ private let daemonWritePty: GhosttyTerminalWritePtyFn = { _, userdata, data, len
     Unmanaged<DaemonSession>.fromOpaque(userdata).takeUnretainedValue().terminalWantsToReply(data, len)
 }
 
+/// CSI 14/16/18/19 t and mode 2048: the session answers them itself only when
+/// no window does (see `terminalWantsToReply`), with the geometry its program
+/// has — the last window to resize left it.
+private let daemonSizeReport: GhosttyTerminalSizeFn = { _, userdata, out in
+    guard let out, let s = daemonSession(userdata) else { return false }
+    return s.sizeReport(out)
+}
+
 // MARK: - Shared terminal helpers
 
 /// Options that change how output parses, so the app's replica and liberttyd's
@@ -1792,6 +1810,25 @@ public enum TerminalDefaults {
         var bytes = limit < 100_000 ? limit * 1_000 : limit
         _ = ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_SCROLLBACK_MAX_BYTES, &bytes)
         _ = ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_SCROLLBACK_MAX_LINES, nil)
+    }
+
+    /// What a size report says of `terminal` (CSI 14/16/18/19 t, mode 2048):
+    /// the grid as it is, and a cell's pixels from the total the terminal was
+    /// last resized with (libghostty keeps cols × cell). Zero pixels until a
+    /// resize brings them; the grid alone still answers 18 t and 19 t.
+    public static func sizeReport(_ terminal: GhosttyTerminal, _ out: UnsafeMutablePointer<GhosttySizeReportSize>) -> Bool {
+        var cols: UInt16 = 0, rows: UInt16 = 0
+        guard ghostty_terminal_get(terminal, GHOSTTY_TERMINAL_DATA_COLS, &cols) == GHOSTTY_SUCCESS,
+              ghostty_terminal_get(terminal, GHOSTTY_TERMINAL_DATA_ROWS, &rows) == GHOSTTY_SUCCESS,
+              cols > 0, rows > 0 else { return false }
+        var width: UInt32 = 0, height: UInt32 = 0
+        _ = ghostty_terminal_get(terminal, GHOSTTY_TERMINAL_DATA_WIDTH_PX, &width)
+        _ = ghostty_terminal_get(terminal, GHOSTTY_TERMINAL_DATA_HEIGHT_PX, &height)
+        out.pointee.columns = cols
+        out.pointee.rows = rows
+        out.pointee.cell_width = width / UInt32(cols)
+        out.pointee.cell_height = height / UInt32(rows)
+        return true
     }
 }
 

@@ -1,0 +1,23 @@
+# XTWINOPS size queries and in-band size reports. A raw-mode reader asks a
+# cell (16 t) and the text area (14 t) in pixels, the text area (18 t) and
+# the screen (19 t) in characters, and the terminal answers each: CSI 4;h;wt,
+# 6;h;wt, 8;rows;colst and 9;rows;colst. Enabling mode 2048 reports the
+# geometry at once (CSI 48;rows;cols;h;wt), and a window resize reports it
+# again. size-reports.py prints the replies with their escape byte off.
+size:1100x700
+type:python3 -I @ROOT@/tests/fixtures/size-reports.py
+key:enter
+wait:1.5
+expect:SIZE14 4;
+expect:SIZE16 6;
+expect:SIZE18 8;
+expect:SIZE19 9;
+expect:SIZE-AGREE yes
+expect:SIZE-UNIQUE yes
+expect:SIZE2048 48;
+expect:SIZE-READY
+size:1200x820
+wait:2.0
+expect:SIZE-RESIZED changed
+expect-not:SIZE-RESIZED twice
+expect:SIZE-DONE

@@ -170,6 +170,22 @@ struct DaemonTests {
         }
     }
 
+    /// A program asking its terminal for its size (CSI 18 t, as neovim and
+    /// `resize` do) hears it with no window attached: liberttyd answers from
+    /// its own copy, which a window's copy answers instead when there is one.
+    @Test func aSessionWithoutAWindowAnswersSizeQueries() throws {
+        // The reply's bytes as they came, in hex: the grid below's is
+        // ESC [ 8 ; 2 4 ; 8 0 t.
+        let ask = "stty -echo -icanon min 1; printf '\\033[18t'; "
+            + "dd bs=1 count=10 2>/dev/null | od -An -v -tx1 | tr -d ' \\n'"
+        let s = try session(["/bin/sh", "-c", ask])
+        let ended = DispatchSemaphore(value: 0)
+        s.onEnd = { _ in ended.signal() }
+        s.start()
+        #expect(ended.wait(timeout: .now() + 10) == .success)
+        #expect(s.capture(scrollback: false).contains("1b5b383b32343b383074"))
+    }
+
     // MARK: Asking a liberttyd that's being replaced
 
     /// A liberttyd standing in, on `path`: each connection's requests

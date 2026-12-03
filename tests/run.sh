@@ -272,6 +272,10 @@ expect kitty-key 'kitty-key: all passed' $LIBERTTY --kitty-key-probe
 # ⌃Return (Claude Code's "send now"), ⌃/, a ⌘ key AppKit makes a command of.
 expect appkit-keys 'ui-probe: all passed' env XDG_CONFIG_HOME=$PRIVATE/empty-config \
   $LIBERTTY --ui-probe "$(sed "s|@ROOT@|$ROOT|g" $ROOT/tests/fixtures/appkit-keys.txt)" $OUT
+# XTWINOPS size queries (CSI 14/16/18/19 t) are answered, and mode 2048
+# reports the geometry once enabled and again when the window resizes.
+expect size-reports 'ui-probe: all passed' env XDG_CONFIG_HOME=$PRIVATE/empty-config \
+  $LIBERTTY --ui-probe "$(sed "s|@ROOT@|$ROOT|g" $ROOT/tests/fixtures/size-reports.txt)" $OUT
 # After a resize of an alternate-screen session, liberttyd re-sends its
 # screen (GoRex's race: a window's copy and the daemon's drift apart).
 expect resize-resync 'resize-resync: all passed' $LIBERTTY --resize-resync-probe
