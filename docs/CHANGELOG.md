@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.7.11
+
+> Programs can ask how big the screen and its cells are; GIFs and other kitty animations play; OSC 99 notifications arrive from kitty's clients; ⌘R resets input modes a killed program left on; ⌃-scroll resizes the text; a pane can be swapped with the one beside it; a middle click closes a tab in the sidebar.
+
+- **Size queries are answered**: a program asking its pixel size, its cell's size or its rows and columns (CSI 14/16/18/19 t — yazi's image preview, neovim) got no answer at all. The pane answers with the window's geometry, and liberttyd answers for a session no window shows. In-band size reports (mode 2048) go out as soon as the size is known and again when the window resizes, as neovim expects.
+- **Kitty graphics animations play**: a GIF in `kitten icat`, a yazi preview, a program playing a spin of frames showed its first frame for good — nothing ticked the animation. A frame drawn asks for the next one when it is due; a hidden pane and a stopped animation ask for nothing. A cell size change (a font size, a display moved to another display) now reaches the size queries too.
+- **Reset Input Modes** (`reset_input_modes`, ⌘R): when a program is killed or crashes with the mouse, focus reporting, bracketed paste or kitty's keyboard flags on (and the cursor hidden), the shell's prompt behind it is stuck with them. ⌘R turns them off, shows the cursor, and tells liberttyd's copy of the session as well; the screen and the scrollback stay. The command palette's Reset Input Modes and `libertty +action reset_input_modes` do the same.
+- **Swap a pane with the one next to it**: `swap_split:left|right|up|down` trades the focused pane with the one `goto_split` goes to, the keyboard staying with the pane that moved (unbound by default: add it as a keybind, in Settings ▸ Keybinds or `keybind = cmd+alt+shift+arrow_left=swap_split:left`).
+- **⌃-scroll resizes the text** (1 point per line, `ctrl-scroll-zoom`, on by default): on a trackpad Ctrl and two fingers zoom instead of being a modified wheel report to the program. Settings ▸ Terminal turns it off, and a program that tracks the mouse hears the wheel again.
+- **Kitty desktop notifications (OSC 99)** reach the notification center where OSC 9's go: title and body, sent in one sequence or in chunks joined by their id, base64 payloads, and the `p=?` query answered with what Libertty does with a click (shows its pane).
+- **A middle click on a sidebar tab's row closes it**, by the same path its × does — a busy program is still asked about first.
+- Inside: the fixtures `size-reports`, `kitty-animation`, `kitty-notifications`, `reset-input-modes` (and `-liberttyd`), `swap-split`, `scroll-zoom` (and `-off`), `sidebar-middle-click`; the probe gains `--kitty-animation-probe`; daemon tests for a size query with no window; kitty notifications read partial or huge sequences without growing or holding a piece of one for good; a middle click's press and release must still land on the same row (the sidebar reads them before a cell does).
+
 ## 0.7.10
 
 > Sessions survive an update while a program floods its terminal; a bell storm no longer freezes the app; shell integration fixes for bash, zsh and fish; keybinds on every keyboard layout.
