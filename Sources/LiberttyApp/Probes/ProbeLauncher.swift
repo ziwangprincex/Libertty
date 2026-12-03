@@ -63,6 +63,7 @@ enum ProbeLauncher {
         if args.contains("--ligature-config-probe") { ligatureConfigProbe() }
         if args.contains("--web-probe") { MainActor.assumeIsolated { webProbe() } }
         if args.contains("--kitty-reattach-probe") { kittyReattachProbe() }
+        if args.contains("--kitty-animation-probe") { kittyAnimationProbe() }
         if args.contains("--kitty-key-probe") { kittyKeyProbe() }
         if let i = args.firstIndex(of: "--ui-probe"), i + 2 < args.count {
             MainActor.assumeIsolated { UIProbe.run(script: args[i + 1], output: args[i + 2]) }

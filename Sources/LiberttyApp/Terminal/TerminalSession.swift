@@ -647,15 +647,55 @@ final class TerminalSession {
     /// have cached (main thread, with the render state).
     func kittyImages(cellWidth: Int, cellHeight: Int,
                      needs: (UInt32, UInt64) -> Bool) -> KittyImages.Collected {
-        lock.withLock {
+        var nextFrame: UInt64?
+        let collected = lock.withLock { () -> KittyImages.Collected in
             var graphics: GhosttyKittyGraphics?
-            var generation: UInt64 = 0
             // Nothing ever stored: skip the walk.
             guard ghostty_terminal_get(terminal, GHOSTTY_TERMINAL_DATA_KITTY_GRAPHICS, &graphics) == GHOSTTY_SUCCESS,
-                  let graphics, ghostty_kitty_graphics_get(graphics, GHOSTTY_KITTY_GRAPHICS_DATA_GENERATION, &generation) == GHOSTTY_SUCCESS,
+                  let graphics else { return KittyImages.Collected() }
+            // Animations move with the clock: once per frame prepared (never
+            // from a ticker of their own), a playing one shows the frame due
+            // now and says when the next is. Like vt_write, it frees image
+            // handles and pixels, so it comes before any is looked at.
+            var next: UInt64 = 0
+            if ghostty_kitty_graphics_animation_tick(graphics, Self.monotonicMilliseconds(), &next) == GHOSTTY_SUCCESS {
+                nextFrame = next
+            }
+            var generation: UInt64 = 0
+            guard ghostty_kitty_graphics_get(graphics, GHOSTTY_KITTY_GRAPHICS_DATA_GENERATION, &generation) == GHOSTTY_SUCCESS,
                   generation != 0 else { return KittyImages.Collected() }
             return KittyImages.collect(terminal, cellWidth: cellWidth, cellHeight: cellHeight, needs: needs)
         }
+        // A pane drawn nowhere doesn't ask again, so this ends with its frame
+        // unless something draws it (a hidden tab costs nothing).
+        if let nextFrame { scheduleAnimationFrame(at: nextFrame) }
+        return collected
+    }
+
+    /// Animations tick on a clock of their own, in milliseconds: monotonic,
+    /// the same one for as long as the terminal lives.
+    private static func monotonicMilliseconds() -> UInt64 {
+        DispatchTime.now().uptimeNanoseconds / 1_000_000
+    }
+
+    /// The next animation frame is due at `nextMs`: ask for a frame then.
+    /// Main thread. One timer at a time (a frame drawn meanwhile replaces it,
+    /// as its tick knows when the next is due), so a pane that stops drawing
+    /// gets one wake, not a chain of its own.
+    private var animationFrame: DispatchWorkItem?
+
+    private func scheduleAnimationFrame(at nextMs: UInt64) {
+        animationFrame?.cancel()
+        let now = Self.monotonicMilliseconds()
+        let delay = nextMs > now ? nextMs - now : 0
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.animationFrame = nil
+            // `sessionNeedsFrame`: the pane draws a frame and ticks again.
+            self.delegate?.sessionNeedsFrame(self)
+        }
+        animationFrame = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(Int(delay)), execute: work)
     }
 
     // MARK: Size

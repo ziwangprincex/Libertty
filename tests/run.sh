@@ -265,6 +265,9 @@ expect clear-reaches-liberttyd 'before ⌘K: 50, after: [0-2], window: [0-2]$' $
 expect clear-mid-sequence 'mid-sequence: liberttyd intact, window intact' $LIBERTTY --clear-probe
 expect kitty-reattach 'images kept' $LIBERTTY --kitty-reattach-probe $ROOT/tests/fixtures/kitty-image.py
 expect kitty-reattach-placeholder 'images kept' $LIBERTTY --kitty-reattach-probe $ROOT/tests/fixtures/kitty-placeholder.py
+# A playing kitty animation moves on past its frame's gap (its image
+# generation with it), instead of showing its first frame for good.
+expect kitty-animation 'plays' $LIBERTTY --kitty-animation-probe $ROOT/tests/fixtures/kitty-animation.py
 # Shift+2 must reach the program as "@", not "2", in legacy and kitty
 # disambiguate modes (tclaude turned CSI u into the bare digit).
 expect kitty-key 'kitty-key: all passed' $LIBERTTY --kitty-key-probe
