@@ -56,8 +56,10 @@ import Testing
         session.delegate = wakes
         // What showing it asked for; counted from here.
         try await settle()
-        let before = wakes.count
+        // (After the frame: drawing it is what schedules the tick, and its
+        // count would read as a wake though no tick ran.)
         _ = frame(session)
+        let before = wakes.count
         try await Task.sleep(for: .milliseconds(200))
         #expect(wakes.count > before)
         // Stopped: the last tick has nothing due, and nothing more is asked.

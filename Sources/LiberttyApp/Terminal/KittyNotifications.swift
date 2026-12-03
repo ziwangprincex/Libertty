@@ -155,8 +155,9 @@ final class KittyNotificationReader {
     private var overflow = false
     private var pending: [String: Pending] = [:]
     /// Notifications that went over `maxPendingBytes`: what comes after them
-    /// is dropped until the chunk that ends one.
-    private var blocked: Set<String> = []
+    /// is dropped until the chunk that ends one — or `timeout` passes, so
+    /// one whose end never comes doesn't sit there for good.
+    private var blocked: [String: TimeInterval] = [:]
 
     /// The longest sequence read as one: past it, the rest is skipped to the
     /// terminator. The protocol caps an encoded payload at 4096 bytes, so
@@ -270,8 +271,8 @@ final class KittyNotificationReader {
                 return
             }
             // Over the cap already: the rest of it goes until the end comes.
-            if blocked.contains(id) {
-                if command.done { blocked.remove(id) }
+            if blocked[id] != nil {
+                if command.done { blocked.removeValue(forKey: id) }
                 return
             }
             purgeAbandoned(now)
@@ -282,10 +283,13 @@ final class KittyNotificationReader {
             guard entry.title.utf8.count + entry.body.utf8.count <= maxPendingBytes else {
                 // More than a notification can say: the rest of it has nowhere to go.
                 pending[id] = nil
-                blocked.insert(id)
+                blocked[id] = now
                 // A program that goes on opening ids and never ends them
-                // can't grow this either.
-                if blocked.count > maxPendingIDs, let oldest = blocked.first { blocked.remove(oldest) }
+                // can't grow this either: the one blocked longest goes (one
+                // that comes back after it starts over, and may be posted
+                // in pieces).
+                if blocked.count > maxPendingIDs,
+                   let oldest = blocked.min(by: { $0.value < $1.value })?.key { blocked.removeValue(forKey: oldest) }
                 return
             }
             if command.done {
@@ -302,7 +306,7 @@ final class KittyNotificationReader {
     }
 
     private func purgeAbandoned(_ now: TimeInterval) {
-        guard !pending.isEmpty else { return }
-        pending = pending.filter { now - $0.value.at < timeout }
+        if !pending.isEmpty { pending = pending.filter { now - $0.value.at < timeout } }
+        if !blocked.isEmpty { blocked = blocked.filter { now - $0.value < timeout } }
     }
 }

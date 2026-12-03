@@ -1463,6 +1463,44 @@ private final class TabsTable: NSTableView {
     /// A middle click on `row`.
     var middleClicked: ((Int) -> Void)?
     private var pressedRow = -1
+    /// Reads a middle click before the row's own views do, while the table
+    /// is in a window: a cell's text field takes button 2 as a click into
+    /// itself, so a press there never reaches the table and a release on
+    /// the row after it would close a tab nobody pressed.
+    private var middleMonitor: Any?
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if let middleMonitor { NSEvent.removeMonitor(middleMonitor) }
+        middleMonitor = nil
+        guard window != nil else { return }
+        middleMonitor = NSEvent.addLocalMonitorForEvents(matching: [.otherMouseDown, .otherMouseUp]) { [weak self] event in
+            guard let self, event.buttonNumber == 2, let seen = self.middleClick(event) else { return event }
+            return seen ? nil : event
+        }
+    }
+
+    /// `event` is a middle press or release on this table: true when the
+    /// event is the table's (a click it read), false when it isn't (one a
+    /// level above or beside the table keeps), nil when it doesn't concern it.
+    private func middleClick(_ event: NSEvent) -> Bool? {
+        let point = convert(event.locationInWindow, from: nil)
+        let inside = event.window === window && hitTest(point) != nil
+        let row = row(at: point)
+        switch event.type {
+        case .otherMouseDown:
+            pressedRow = inside ? row : -1
+            return inside && row >= 0 ? true : nil
+        case .otherMouseUp:
+            let pressed = pressedRow
+            pressedRow = -1
+            guard pressed >= 0, inside, row == pressed else { return nil }
+            middleClicked?(row)
+            return true
+        default:
+            return nil
+        }
+    }
 
     override func otherMouseDown(with event: NSEvent) {
         guard event.buttonNumber == 2 else { return super.otherMouseDown(with: event) }

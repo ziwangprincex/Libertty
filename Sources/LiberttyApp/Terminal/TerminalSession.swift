@@ -734,7 +734,15 @@ final class TerminalSession {
     /// Tell the terminal its cell size in pixels without changing the grid
     /// (pixel-based features: kitty images, CSI 14 t). Resizing does it too.
     func setCellSize(widthPx: UInt32, heightPx: UInt32) {
-        lock.withLock { _ = ghostty_terminal_resize(terminal, size.cols, size.rows, widthPx, heightPx) }
+        lock.withLock {
+            // Kept, as `resize` keeps it: mode 2048's resize report and the
+            // pty's size both come from it, and libghostty's own size query
+            // from what it was last resized with — a font changed without the
+            // grid changing must not leave the two saying different cell sizes.
+            size.widthPx = UInt16(truncatingIfNeeded: widthPx)
+            size.heightPx = UInt16(truncatingIfNeeded: heightPx)
+            _ = ghostty_terminal_resize(terminal, size.cols, size.rows, widthPx, heightPx)
+        }
     }
 
     // MARK: Input (main thread)
