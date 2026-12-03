@@ -1,0 +1,25 @@
+# Ctrl+scroll zoom (ctrl-scroll-zoom): ⌃ and the wheel over a pane change
+# the text's size by 1 point per line scrolled, as bigger and smaller text
+# do. A program tracking the mouse still gets plain wheel reports; with
+# Control the wheel is the text's size instead, and the program hears
+# nothing.
+expect-font:13
+expect-mouse-reports:0
+scroll:1:ctrl
+expect-font:14
+scroll:2:ctrl
+expect-font:16
+scroll:-3:ctrl
+expect-font:13
+expect-mouse-reports:0
+# A program tracking the mouse: the wheel is its report, as ever.
+type:printf '\033[?1000h\033[?1006h'; sleep 300
+key:enter
+wait:0.6
+expect-input-modes:mouse=on
+expect-mouse-reports:0
+scroll:1
+expect-mouse-reports:1
+scroll:1:ctrl
+expect-mouse-reports:0
+expect-font:14

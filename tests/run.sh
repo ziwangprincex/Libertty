@@ -555,6 +555,15 @@ expect font-styles 'ui-probe: all passed' env XDG_CONFIG_HOME=$PRIVATE/styles-co
 # Trackpad gestures: pinch to zoom a pane, swipe for the sidebar.
 expect gestures 'ui-probe: all passed' env XDG_CONFIG_HOME=$PRIVATE/empty-config \
   $LIBERTTY --ui-probe "$(cat $ROOT/tests/fixtures/gestures.txt)" $OUT
+# Ctrl+scroll zoom (ctrl-scroll-zoom): the text's size, 1 point per line
+# scrolled; plain scrolling still reaches a program tracking the mouse and
+# ⌃+scroll doesn't. Off, ⌃+scroll is the program's wheel report again.
+expect scroll-zoom 'ui-probe: all passed' env XDG_CONFIG_HOME=$PRIVATE/empty-config \
+  $LIBERTTY --ui-probe "$(cat $ROOT/tests/fixtures/scroll-zoom.txt)" $OUT
+mkdir -p $PRIVATE/zoom-off-config/libertty
+printf 'ctrl-scroll-zoom = false\n' > $PRIVATE/zoom-off-config/libertty/config
+expect scroll-zoom-off 'ui-probe: all passed' env XDG_CONFIG_HOME=$PRIVATE/zoom-off-config \
+  $LIBERTTY --ui-probe "$(cat $ROOT/tests/fixtures/scroll-zoom-off.txt)" $OUT
 # Closing where an agent works or waits on you says so by its name.
 expect close-warning 'ui-probe: all passed' env XDG_CONFIG_HOME=$PRIVATE/empty-config \
   $LIBERTTY --ui-probe "$(cat $ROOT/tests/fixtures/close-warning.txt)" $OUT

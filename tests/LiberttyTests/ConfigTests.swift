@@ -23,6 +23,16 @@ struct ConfigTests {
         #expect(c.fontSize == Config().fontSize)
     }
 
+    /// ctrl-scroll-zoom: on by default; off leaves ⌃+wheel to a program
+    /// that tracks the mouse, as the wheel was.
+    @Test func ctrlScrollZoomReads() {
+        var c = Config()
+        #expect(c.ctrlScrollZoom)
+        #expect(c.set("ctrl-scroll-zoom", "false") == nil && !c.ctrlScrollZoom)
+        #expect(c.set("ctrl-scroll-zoom", "maybe") != nil)
+        #expect(c.set("ctrl-scroll-zoom", "") == nil && c.ctrlScrollZoom)
+    }
+
     /// `keybind = clear` clears keybind lines: the keys set as settings of
     /// their own (global-hotkey and the like) stay, as Settings shows them;
     /// a keybind after it can still unbind one.

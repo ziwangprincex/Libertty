@@ -116,6 +116,9 @@ import LiberttyCore
 ///   swipe:DX             a two-finger swipe of DX points sideways (fingers right +) over it
 ///   expect-zoomed:yes|no, expect-sidebar-shown:yes|no
 ///   trackpad-swipe:DX[:option]  a two-finger swipe as the trackpad sends it (scroll events, began to ended) over the focused pane
+///   scroll:N[:ctrl]      N lines' worth of wheel over the focused pane, as a trackpad sends it (with Control:
+///                        the text's size, not a wheel report to a program tracking the mouse)
+///   expect-mouse-reports:N  the focused pane has sent N mouse reports to its program since the last of these
 ///   expect-active-border:yes|no  a border round the focused pane's card (and no other), or none
 ///   expect-activity:LINES  Activity By State lists LINES (`|` between them: `Working (1)|  Claude Code`)
 ///   welcome:N             the welcome guide (Help ▸ Get Started) open at page N (0 first), drawn to welcome-N.png
@@ -193,6 +196,8 @@ enum UIProbe {
     /// Each pane's grid changes at its last `expect-regrids`.
     private static var regridMarks: [ObjectIdentifier: Int] = [:]
     private static var resizeFrameMarks: [ObjectIdentifier: Int] = [:]
+    /// Each pane's mouse reports at its last `expect-mouse-reports`.
+    private static var mouseReportMarks: [ObjectIdentifier: Int] = [:]
 
     static func run(script: String, output: String) -> Never {
         let app = NSApplication.shared
@@ -1947,6 +1952,36 @@ enum UIProbe {
                         }
                         pump(0.5)
                         print("ok    ui-probe trackpad swipe \(dx)\(option ? " with Option" : ""): sidebar \(controller.isSidebarShown ? "shown" : "hidden")")
+                    case .scroll(let lines, let mods):
+                        // A precise wheel event, as a trackpad's: `lines`
+                        // lines' worth of points (half a line over, so the
+                        // step lands on `lines`).
+                        let pane = controller.focusedTerminal
+                        let rowHeight = pane.cellSizePoints.height
+                        let magnitude = (Double(abs(lines)) + 0.5) * rowHeight
+                        let delta = lines < 0 ? -magnitude : magnitude
+                        guard let cg = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1,
+                                               wheel1: Int32(delta.rounded()), wheel2: 0, wheel3: 0) else { break }
+                        cg.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1)
+                        cg.setDoubleValueField(.scrollWheelEventPointDeltaAxis1, value: delta)
+                        if mods.contains("ctrl") { cg.flags = .maskControl }
+                        guard let event = NSEvent(cgEvent: cg) else { break }
+                        pane.scrollWheel(with: event)
+                        pump(0.3)
+                        print("ok    ui-probe scroll \(lines) line\(abs(lines) == 1 ? "" : "s")\(mods.isEmpty ? "" : " with " + mods)")
+                    case .expectMouseReports(let n):
+                        // Mouse reports to the focused pane's program since
+                        // the last of these: a wheel is one, a wheel with
+                        // Control held (the text's size) is not.
+                        let count = controller.focusedTerminal.mouseReports
+                        let mark = mouseReportMarks[ObjectIdentifier(controller.focusedTerminal)] ?? count
+                        mouseReportMarks[ObjectIdentifier(controller.focusedTerminal)] = count
+                        if count - mark == n {
+                            print("ok    ui-probe \(n) mouse report\(n == 1 ? "" : "s")")
+                        } else {
+                            print("FAIL  ui-probe mouse reports: \(count - mark), not \(n)")
+                            failures += 1
+                        }
                     case .welcome(let page):
                         let welcome = WelcomeWindowController.shared
                         welcome.show()
@@ -2304,6 +2339,10 @@ enum UIProbe {
         case key(String), keyEquivalent(String), keyCommand(String), type(String), typeThen(text: String, key: String), click(x: CGFloat, y: CGFloat), clickLabeled(String), wait(Double), tab(String)
         case updateInBackground, shot(String), expect(String), expectNot(String), expectPalette(String), expectPaletteNot(String), expectPaletteSelected(String), expectTab(String), expectTabNot(String), sidebarWidth(Double), expectSheetText(String), expectSheetDefault(String), sheetKey(String), pinch(Double), swipe(Double), expectZoomed(Bool), expectSidebarShown(Bool), expectActiveBorder(Bool), expectActivity(String), welcome(Int), trackpadSwipe(Double, Bool)
         case action(String), expectWindows(Int), expectOther(String), takeTab(Int), expectSubtitle(String), expectSelected(String)
+        /// A wheel (or trackpad) over the pane: lines' worth of points, with modifiers ("ctrl").
+        case scroll(Int, String)
+        /// Mouse reports the pane has sent since the last `expect-mouse-reports`.
+        case expectMouseReports(Int)
         /// Whether the focused pane would have Secure Keyboard Entry on for a
         /// password (the probe's window is never key, so not the system's state).
         case expectSecureInput(Bool)
@@ -2461,6 +2500,10 @@ enum UIProbe {
             case "trackpad-swipe":
                 let p = arg.split(separator: ":").map(String.init)
                 steps.append(.trackpadSwipe(Double(p.first ?? "") ?? 0, p.dropFirst().contains("option")))
+            case "scroll":
+                let p = arg.split(separator: ":").map(String.init)
+                steps.append(.scroll(Int(p.first ?? "") ?? 0, p.dropFirst().joined(separator: ":")))
+            case "expect-mouse-reports": steps.append(.expectMouseReports(Int(arg) ?? 0))
             case "expect-shown":
                 let p = arg.split(separator: ":", maxSplits: 1).map(String.init)
                 steps.append(.expectShown(Int(p.first ?? "") ?? -1, p.count > 1 ? p[1] : ""))

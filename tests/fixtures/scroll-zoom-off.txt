@@ -1,0 +1,14 @@
+# ctrl-scroll-zoom = false: ⌃ and the wheel are the program's, a wheel
+# report with Control held, and the text stays its size.
+expect-font:13
+expect-mouse-reports:0
+scroll:1:ctrl
+expect-font:13
+type:printf '\033[?1000h\033[?1006h'; sleep 300
+key:enter
+wait:0.6
+expect-input-modes:mouse=on
+expect-mouse-reports:0
+scroll:1:ctrl
+expect-mouse-reports:1
+expect-font:13
