@@ -77,6 +77,103 @@ int libertty_proc_argv(pid_t pid, char *out, int cap) {
     return written;
 }
 
+int libertty_proc_argv_list(pid_t pid, char *out, int cap, size_t *used) {
+    if (used) *used = 0;
+    if (cap <= 0) return 0;
+    out[0] = 0;
+    int mib[3] = { CTL_KERN, KERN_PROCARGS2, (int)pid };
+    size_t size = 0;
+    if (sysctl(mib, 3, NULL, &size, NULL, 0) != 0 || size <= sizeof(int)) return 0;
+    if (size > (1u << 20)) return 0;
+    char *buf = malloc(size);
+    if (!buf) return 0;
+    if (sysctl(mib, 3, buf, &size, NULL, 0) != 0) { free(buf); return 0; }
+    int argc = 0;
+    memcpy(&argc, buf, sizeof argc);
+    char *p = buf + sizeof argc, *end = buf + size;
+    // argc, the executable path, NUL padding, then argv[0…], then the environment.
+    while (p < end && *p) p++;
+    while (p < end && !*p) p++;
+    int count = 0;
+    size_t written = 0;
+    for (int i = 0; i < argc && p < end; i++) {
+        size_t len = strnlen(p, (size_t)(end - p));
+        if (count >= cap || written + len + 1 > (size_t)cap) { count = 0; break; }
+        memcpy(out + written, p, len);
+        written += len;
+        out[written++] = 0;
+        count++;
+        p += len + 1;
+    }
+    if (count > 0 && used) *used = written;
+    free(buf);
+    return count;
+}
+
+pid_t libertty_proc_parent(pid_t pid) {
+    struct proc_bsdinfo info;
+    if (proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, sizeof info) != (int)sizeof info) return -1;
+    return (pid_t)info.pbi_ppid;
+}
+
+uid_t libertty_proc_uid(pid_t pid) {
+    struct proc_bsdinfo info;
+    if (proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, sizeof info) != (int)sizeof info) return (uid_t)-1;
+    return info.pbi_uid;
+}
+
+int libertty_proc_env(pid_t pid, const char *name, char *out, int cap) {
+    if (cap <= 0) return -1;
+    out[0] = 0;
+    int mib[3] = { CTL_KERN, KERN_PROCARGS2, (int)pid };
+    size_t size = 0;
+    if (sysctl(mib, 3, NULL, &size, NULL, 0) != 0 || size <= sizeof(int)) return -1;
+    if (size > (1u << 20)) return -1;
+    char *buf = malloc(size);
+    if (!buf) return -1;
+    if (sysctl(mib, 3, buf, &size, NULL, 0) != 0) { free(buf); return -1; }
+    int argc = 0;
+    memcpy(&argc, buf, sizeof argc);
+    char *p = buf + sizeof argc, *end = buf + size;
+    while (p < end && *p) p++;   // the executable path
+    while (p < end && !*p) p++;  // padding
+    for (int i = 0; i < argc && p < end; i++) p += strnlen(p, (size_t)(end - p)) + 1;
+    size_t name_len = strlen(name);
+    int found = -1;
+    // The environment, up to the empty string that ends it.
+    while (p < end && *p) {
+        size_t len = strnlen(p, (size_t)(end - p));
+        if (len > name_len && strncmp(p, name, name_len) == 0 && p[name_len] == '=') {
+            size_t value = len - name_len - 1;
+            if (value < (size_t)cap) {
+                memcpy(out, p + name_len + 1, value);
+                out[value] = 0;
+                found = (int)value;
+            }
+            break;
+        }
+        p += len + 1;
+    }
+    free(buf);
+    return found;
+}
+
+int64_t libertty_proc_tty(pid_t pid) {
+    struct proc_bsdinfo info;
+    if (proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, sizeof info) != (int)sizeof info) return -1;
+    return info.e_tdev ? (int64_t)info.e_tdev : -1;
+}
+
+void libertty_proc_exe(pid_t pid, char *out, int cap) {
+    if (cap <= 0) return;
+    out[0] = 0;
+    // proc_pidpath refuses a buffer larger than PROC_PIDPATHINFO_MAXSIZE
+    // (4096) with EOVERFLOW, whatever the path's length: never ask for more.
+    if (cap > 4096) cap = 4096;
+    int n = proc_pidpath(pid, out, (uint32_t)cap);
+    if (n <= 0 || n >= cap) out[0] = 0;
+}
+
 void libertty_proc_cwd(pid_t pid, char *out, int cap) {
     if (cap <= 0) return;
     out[0] = 0;
@@ -239,6 +336,7 @@ int libertty_proc_running(pid_t pid) {
 
 #include <dirent.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <signal.h>
 #include <stdlib.h>
 
@@ -325,6 +423,119 @@ int libertty_proc_argv(pid_t pid, char *out, int cap) {
     while (written > 0 && out[written - 1] == ' ') written--;
     out[written] = 0;
     return written;
+}
+
+int libertty_proc_argv_list(pid_t pid, char *out, int cap, size_t *used) {
+    if (used) *used = 0;
+    if (cap <= 0) return 0;
+    out[0] = 0;
+    char path[64];
+    snprintf(path, sizeof path, "/proc/%d/cmdline", (int)pid);
+    FILE *f = fopen(path, "r");
+    if (!f) return 0;
+    size_t n = fread(out, 1, (size_t)cap, f);
+    fclose(f);
+    // NUL-separated; the kernel ends the list with a NUL too, but a process
+    // may rewrite its arguments, so nothing is assumed about the last byte:
+    // every argument must end with one, and all must fit.
+    int count = 0;
+    size_t start = 0;
+    for (size_t i = 0; i < n; i++) {
+        if (out[i]) continue;
+        if (count >= cap) return 0;
+        count++;
+        start = i + 1;
+    }
+    if (start != n) return 0;  // cut short
+    if (used) *used = n;
+    return count;
+}
+
+pid_t libertty_proc_parent(pid_t pid) {
+    char path[64];
+    snprintf(path, sizeof path, "/proc/%d", (int)pid);
+    return parent_of(path + 5);
+}
+
+uid_t libertty_proc_uid(pid_t pid) {
+    char path[64], line[256];
+    snprintf(path, sizeof path, "/proc/%d/status", (int)pid);
+    FILE *f = fopen(path, "r");
+    if (!f) return (uid_t)-1;
+    uid_t uid = (uid_t)-1;
+    while (fgets(line, sizeof line, f)) {
+        if (strncmp(line, "Uid:", 4) == 0) {
+            uid = (uid_t)strtoul(line + 4, NULL, 10);
+            break;
+        }
+    }
+    fclose(f);
+    return uid;
+}
+
+int libertty_proc_env(pid_t pid, const char *name, char *out, int cap) {
+    if (cap <= 0) return -1;
+    out[0] = 0;
+    char path[64];
+    snprintf(path, sizeof path, "/proc/%d/environ", (int)pid);
+    int fd = open(path, O_RDONLY | O_CLOEXEC);
+    if (fd < 0) return -1;
+    size_t name_len = strlen(name), total = 0;
+    char *buf = NULL;
+    for (;;) {
+        if (total >= (1u << 20)) { free(buf); close(fd); return -1; }
+        char *grown = realloc(buf, total + 4096);
+        if (!grown) { free(buf); close(fd); return -1; }
+        buf = grown;
+        ssize_t n = read(fd, buf + total, 4096);
+        if (n < 0) { free(buf); close(fd); return -1; }
+        if (n == 0) break;
+        total += (size_t)n;
+    }
+    close(fd);
+    int found = -1;
+    for (size_t i = 0; i < total; ) {
+        size_t len = strnlen(buf + i, total - i);
+        if (len > name_len && strncmp(buf + i, name, name_len) == 0 && buf[i + name_len] == '=') {
+            size_t value = len - name_len - 1;
+            if (value < (size_t)cap) {
+                memcpy(out, buf + i + name_len + 1, value);
+                out[value] = 0;
+                found = (int)value;
+            }
+            break;
+        }
+        i += len + 1;
+    }
+    free(buf);
+    return found;
+}
+
+int64_t libertty_proc_tty(pid_t pid) {
+    // /proc/PID/stat: pid (comm) state ppid pgrp session tty_nr ...
+    char path[64], buf[1024];
+    snprintf(path, sizeof path, "/proc/%d/stat", (int)pid);
+    FILE *f = fopen(path, "r");
+    if (!f) return -1;
+    size_t n = fread(buf, 1, sizeof buf - 1, f);
+    fclose(f);
+    buf[n] = 0;
+    char *p = strrchr(buf, ')');  // comm may hold spaces and parentheses
+    if (!p) return -1;
+    char state;
+    int ppid, pgrp, session, tty;
+    if (sscanf(p + 2, " %c %d %d %d %d", &state, &ppid, &pgrp, &session, &tty) != 5) return -1;
+    return tty ? (int64_t)tty : -1;
+}
+
+void libertty_proc_exe(pid_t pid, char *out, int cap) {
+    if (cap <= 0) return;
+    out[0] = 0;
+    char path[64];
+    snprintf(path, sizeof path, "/proc/%d/exe", (int)pid);
+    ssize_t n = readlink(path, out, (size_t)cap - 1);
+    if (n <= 0) { out[0] = 0; return; }
+    out[n] = 0;
 }
 
 void libertty_proc_cwd(pid_t pid, char *out, int cap) {
