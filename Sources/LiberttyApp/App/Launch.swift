@@ -4,6 +4,7 @@ import AppKit
 /// never starts the app), the probes in a debug build, else the app.
 public enum Launch {
     public static func run() -> Never {
+        if ProgramResumeCLI.runIfRequested() { exit(0) }
         CLI.runIfRequested()
         #if LIBERTTY_PROBES
         StartupBench.mark("main")

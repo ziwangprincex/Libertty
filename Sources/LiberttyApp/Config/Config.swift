@@ -1,4 +1,5 @@
 import AppKit
+import LiberttyCore
 
 /// User settings, read from `~/.config/libertty/config`: Ghostty's format,
 /// `key = value` lines with `#` comments. Every key is optional; missing or
@@ -360,6 +361,15 @@ struct Config: Equatable {
     /// after the last `keybind = clear`, which clears keybind lines, not
     /// settings of their own (Settings shows them set), and before the
     /// lines after it, which can still unbind their keys.
+    /// OSC 7577 (Program Resume): let programs in panes say how to start
+    /// again after a restart. Off: no token is given and no report is read.
+    /// On: reports are recorded; a record is only ever run for a program
+    /// named in `program-resume-trust`.
+    var programResume = false
+    /// The programs whose recorded command a restored pane may run without
+    /// asking: each is an argv[0] exactly as the program reports it — a bare
+    /// command name, or an absolute path.
+    var programResumeTrust: [String] = []
     var keybindTable: Keybinds {
         var entries = keybinds
         let at = (entries.lastIndex { $0.trimmingCharacters(in: .whitespaces) == "clear" }).map { $0 + 1 } ?? 0
@@ -410,7 +420,8 @@ struct Config: Equatable {
 
     // MARK: Keys
 
-    static let repeatable: Set<String> = ["palette", "keybind", "config-file", "font-feature", "font-family"]
+    static let repeatable: Set<String> = ["palette", "keybind", "config-file", "font-feature", "font-family",
+                                          "program-resume-trust"]
 
     /// Every key, in documentation order, with its help text.
     static let documentation: [(key: String, doc: String)] = [
@@ -558,6 +569,8 @@ struct Config: Equatable {
         ("secure-input-on-password", "Turn on Secure Keyboard Entry while the pane you type in reads a password (sudo, ssh, read -s), and off again after: other apps can't read the keys you type there. On by default."),
         ("window-save-state", "default, never or always: reopen the windows, tabs and splits you had. With session-persistence the programs come back as they were; without, a new shell starts in each pane's last directory."),
         ("config-file", "Also load this file (relative to this one); a leading ? makes a missing file fine. Repeatable."),
+        ("program-resume", "Let programs in panes say how to start again after a restart (OSC 7577). Off (default): nothing is given to programs and no report is read. On: a program's signed report is recorded, but a record is never run unless the program is named in program-resume-trust."),
+        ("program-resume-trust", "Programs whose recorded command a pane may run by itself when it comes back without its program: each line names one program exactly as it reports itself (a bare command name such as claude, or an absolute path). Empty (default): nothing is ever run."),
     ]
 
     /// Current values in config syntax. Repeatable keys give one string per line.
@@ -705,6 +718,8 @@ struct Config: Equatable {
         case "clipboard-read": return [clipboardRead ? "allow" : "deny"]
         case "secure-input-on-password": return [String(secureInputOnPassword)]
         case "config-file": return []
+        case "program-resume": return [String(programResume)]
+        case "program-resume-trust": return programResumeTrust
         default: return []
         }
     }
@@ -1299,6 +1314,16 @@ struct Config: Equatable {
                 return "true, false, or some of " + CommandLenses.Kind.allCases.map(\.rawValue).joined(separator: ", ")
             }
             commandLenses = x
+        case "program-resume":
+            if reset { programResume = defaults.programResume; return nil }
+            guard let x = bool() else { return "true or false" }; programResume = x
+        case "program-resume-trust":
+            if reset { programResumeTrust = []; return nil }
+            // Repeatable, like font-family: one line each, a name once.
+            guard ProgramResume.isProgramName(v) else {
+                return "a bare command name (claude) or an absolute path, as the program reports itself"
+            }
+            if !programResumeTrust.contains(v) { programResumeTrust.append(v) }
         default:
             return "unknown key (libertty +show-config --default lists them)"
         }

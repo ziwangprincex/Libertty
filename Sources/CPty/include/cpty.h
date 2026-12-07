@@ -38,6 +38,30 @@ int libertty_proc_argv(pid_t pid, char *out, int cap);
 
 /// The process's working directory, or "" if unavailable.
 void libertty_proc_cwd(pid_t pid, char *out, int cap);
+/// The process's whole argument list, argv[0] included, as NUL-terminated
+/// strings written one after another into `out` (`argv[0]\0argv[1]\0…\0`).
+/// Returns the number of arguments written (0 when it can't be read, or
+/// there are more than `cap`), and how many bytes they took in `*used`.
+int libertty_proc_argv_list(pid_t pid, char *out, int cap, size_t *used);
+/// The process's parent, or -1 when it can't be told.
+pid_t libertty_proc_parent(pid_t pid);
+/// The process's user, or (uid_t)-1 when it can't be told.
+uid_t libertty_proc_uid(pid_t pid);
+/// The device number of the process's controlling terminal, or -1 when it
+/// has none or it can't be told.
+int64_t libertty_proc_tty(pid_t pid);
+/// The path of the executable the process runs (for a script, the
+/// interpreter's), or "" when it can't be read.
+void libertty_proc_exe(pid_t pid, char *out, int cap);
+/// The value of the environment variable `name` in the environment the
+/// process started with ("NAME=VALUE" strings as the kernel holds them), or
+/// -1 when there is none, it doesn't fit `cap`, or they can't be read.
+///
+/// Not to be relied on: on macOS the kernel hands the environment over for
+/// some processes only (measured: Apple's own programs in /bin and /usr/bin
+/// never, others usually), and there is no way to tell "it has none" from
+/// "it can't be read". Callers must have another way, or do without.
+int libertty_proc_env(pid_t pid, const char *name, char *out, int cap);
 
 /// Foreground process group of the process's controlling terminal, or -1
 /// (works without the pty descriptor, e.g. for a session liberttyd holds).

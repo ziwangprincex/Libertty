@@ -310,6 +310,12 @@ public final class DaemonServer {
         let source = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .global())
         source.setEventHandler { [self] in
             GuardianLink.shared.standDown()
+            // Asked to go: the sessions end with us on purpose, so what they
+            // recorded has nothing to come back to.
+            lock.lock()
+            let all = Array(sessions.values)
+            lock.unlock()
+            all.forEach { $0.endingOnPurpose() }
             Self.log("SIGTERM; ending")
             removeOwnSocket()
             exit(0)
@@ -855,6 +861,11 @@ final class DaemonSession {
     private var lastPorts: SessionPorts?
     /// Who it last said is in front (under `lock`), for a window attaching.
     private var foregroundProgram: AgentWatch.Program?
+    /// Takes this session's OSC 7577 reports (Program Resume), under its own
+    /// id and token; nil when the feature is off for this session (no token
+    /// is handed out and no report is read). Set once before any output is
+    /// parsed, and handed on with the session through a takeover.
+    private var recorder: ProgramResume.Recorder?
 
     init(request: CreateRequest) throws {
         id = request.id
@@ -875,6 +886,12 @@ final class DaemonSession {
             for key in ["PWD", "OLDPWD", "SHLVL", "_", "LIBERTTY_DAEMON_RESPONSIBLE", "LIBERTTY_RECOVERIES"] { base[key] = nil }
             environment = base.merging(request.environment) { $1 }
         }
+        // A token of our own, never one this process happens to carry (that
+        // would be the same in every pane): only when this session's creator
+        // asked for it, which it does only with `program-resume` on.
+        environment[ProgramResume.tokenVariable] = nil
+        let token = request.programResume == true ? ProgramResume.newToken() : nil
+        if let token { environment[ProgramResume.tokenVariable] = token }
         let directory = FileManager.default.fileExists(atPath: request.workingDirectory) ? request.workingDirectory
             : (ProcessInfo.processInfo.environment["HOME"] ?? "/")
         do {
@@ -884,6 +901,10 @@ final class DaemonSession {
         } catch {
             ghostty_terminal_free(t)  // (no deinit for an init that failed)
             throw error
+        }
+        if let token {
+            recorder = ProgramResume.Recorder(session: request.id, root: pty.pid, token: token,
+                                              path: environment["PATH"])
         }
         configure()
         DaemonServer.log("session \(id) started: \(command) (pid \(pty.pid))")
@@ -913,6 +934,11 @@ final class DaemonSession {
         terminal = made
         // From a guardian, its liberttyd gone: no screen came along.
         awaitingRestore = header["recovered"] as? Bool ?? false
+        // The program was started by a liberttyd that is gone: was it given a
+        // token? Only then are its reports read, and its records kept.
+        if let token = header["resumeToken"] as? String, ProgramResume.validToken(token) {
+            recorder = ProgramResume.Recorder(session: id, root: pid, token: token, path: header["resumePath"] as? String)
+        }
         do {
             pty = try PTY(adopting: fd, pid: pid, queue: queue)
         } catch {
@@ -1004,6 +1030,13 @@ final class DaemonSession {
                                  unsafeBitCast(daemonSizeReport, to: UnsafeRawPointer.self))
         TerminalDefaults.apply(to: terminal, scrollback: scrollback)
         KittyGraphics.enableForDaemon(on: terminal)
+        // OSC 7577 arrives as an OSC libghostty-vt doesn't know. The cap is
+        // the protocol's own (a longer sequence is ignored anyway), so
+        // nothing is kept beyond what a report may be.
+        _ = ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_UNKNOWN_SEQUENCE,
+                                 unsafeBitCast(daemonUnknownSequence, to: UnsafeRawPointer.self))
+        var unknownMax = ProgramResume.maxSequenceBytes
+        _ = ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_UNKNOWN_MAX_BYTES, &unknownMax)
         // Snapshots must work mid-sequence: remember unfinished input.
         var continuation = 16 << 20
         _ = ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_CONTINUATION_MAX_BYTES, &continuation)
@@ -1068,6 +1101,10 @@ final class DaemonSession {
             "label": name,
         ]
         if awaitingRestore { header["recovered"] = true }
+        if let recorder {
+            header["resumeToken"] = recorder.token
+            if let path = recorder.path { header["resumePath"] = path }
+        }
         return header
     }
 
@@ -1292,6 +1329,20 @@ final class DaemonSession {
         for w in quiet { w.connection.send(.result, json: ["ok": true, "reached": "idle"]) }
     }
 
+    // MARK: Program resume (OSC 7577)
+
+    /// Called from vt_write with `lock` held: the recorder decides nothing
+    /// here (it reads the process table and its file on its own queue).
+    fileprivate func unknownSequence(_ content: String, truncated: Bool) {
+        recorder?.received(content, truncated: truncated)
+    }
+
+    /// The program is being ended on purpose (a pane closed, liberttyd told
+    /// to stop): its records go with it. Ending any other way — the program
+    /// exits by itself — leaves them for a pane that might come back to a
+    /// session with no program.
+    fileprivate func endingOnPurpose() { recorder?.end() }
+
     private func exited(_ status: Int32) {
         compressor?.stop()
         agentWatch?.end()
@@ -1327,6 +1378,7 @@ final class DaemonSession {
             w.connection.send(.result, json: reply)
         }
         DaemonEvents.shared.publish("session-ended", session: id, ["status": Int(code)])
+        recorder?.end()
         DaemonServer.log("session \(id) ended (status \(status))")
         onEnd?(self)
     }
@@ -1367,6 +1419,14 @@ final class DaemonSession {
         header["agentScreen"] = true
         // And tells every window the program's size as it changes (`ptySize`).
         header["sizes"] = true
+        if let recorder {
+            // A window showing this session records what it sees as well,
+            // with the token and PATH the session's programs were started
+            // with. (A window on another machine gets the header too and
+            // lets the token go.)
+            header["resumeToken"] = recorder.token
+            if let path = recorder.path { header["resumePath"] = path }
+        }
         if awaitingRestore {
             // Our screen went in a crash: a window that kept its copy gives it
             // back; one that has none doesn't keep the program waiting long.
@@ -1635,7 +1695,11 @@ final class DaemonSession {
         lock.unlock()
     }
 
-    func terminate() { pty.terminate() }
+    /// End the program on purpose (a pane closed, liberttyd is stopping).
+    func terminate() {
+        endingOnPurpose()
+        pty.terminate()
+    }
 
     /// A window closed its pane: end the program, or with other windows still
     /// showing it (mirrors), just let this one go. Decided and done in one
@@ -1649,6 +1713,7 @@ final class DaemonSession {
         if others {
             connection.close()
         } else {
+            endingOnPurpose()
             pty.terminate()
         }
     }
@@ -1808,6 +1873,15 @@ private let daemonProgressReport: GhosttyTerminalProgressReportFn = { _, userdat
     guard let state else { return s.progressReported("") }
     let percent = state == 1 ? max(0, Int(report.progress)) : (report.progress >= 0 && state != 3 ? Int(report.progress) : nil)
     s.progressReported(percent.map { "4;\(state);\(min(100, $0))" } ?? "4;\(state)")
+}
+
+/// An OSC libghostty-vt doesn't implement (called from vt_write, the
+/// session's lock held): OSC 7577, or nothing.
+private let daemonUnknownSequence: GhosttyTerminalUnknownSequenceFn = { _, userdata, sequence in
+    guard let sequence = sequence?.pointee, sequence.tag == GHOSTTY_TERMINAL_UNKNOWN_SEQUENCE_OSC,
+          let s = daemonSession(userdata) else { return }
+    // (Borrowed for this call only: copied.)
+    s.unknownSequence(String(borrowed: sequence.value.osc.content), truncated: sequence.value.osc.truncated)
 }
 
 private let daemonWritePty: GhosttyTerminalWritePtyFn = { _, userdata, data, len in

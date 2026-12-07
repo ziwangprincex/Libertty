@@ -194,6 +194,10 @@ public struct CreateRequest: Codable, Sendable {
     /// The creating window takes a catch-up snapshot mid-stream (`snapshot`)
     /// if it falls too far behind; without it, it's hung up instead.
     public var catchUp: Bool?
+    /// Give this session's program a token for OSC 7577 (Program Resume)
+    /// and record what it reports. Absent or false: no token, no reports.
+    /// A liberttyd from before this key ignores it.
+    public var programResume: Bool?
 
     public init(id: String, executable: String, arguments: [String], environment: [String: String],
                 workingDirectory: String, size: GridSize, scrollback: Int, inheritEnvironment: Bool = false) {

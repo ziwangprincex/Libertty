@@ -326,6 +326,35 @@ final class LayoutStore {
     }
 }
 
+extension Restoration {
+    /// What a pane whose session is gone may start again by itself: the
+    /// command a program in it reported (OSC 7577), when the user trusts
+    /// that program and the command is how the program really was started.
+    /// That command's record is used up; a record that isn't trusted stays
+    /// recorded (and is never run). Nothing for a pane on another machine:
+    /// its records are that machine's.
+    static func recordedResume(for id: String, config: Config,
+                               directory: String = ProgramResume.directory) -> (command: String, directory: String?)? {
+        let store = ProgramResume.Store(directory: directory)
+        // Nothing runs that the user hasn't trusted — and what isn't run
+        // stays recorded.
+        guard let record = store.ledger(for: id).chosen,
+              case .trusted = ProgramResume.trust(record, enabled: config.programResume, rules: Set(config.programResumeTrust)),
+              let path = ProgramResume.Command.save(record.argv, cwd: record.cwd, in: directory) else { return nil }
+        store.remove(id)  // this pane has what it needs; it is not offered again
+        // A quoted variable is never an alias, a function or a PATH lookup
+        // in the shell that reads it; the arguments themselves are in the
+        // file, not on the command line.
+        return ("\"$LIBERTTY_EXECUTABLE\" +resume-run " + quoted(path), record.cwd)
+    }
+
+    /// One word for a shell: in single quotes, a quote of its own closed
+    /// and reopened.
+    private static func quoted(_ text: String) -> String {
+        "'" + text.replacingOccurrences(of: "'", with: "'\\''") + "'"
+    }
+}
+
 extension TerminalWindowController {
     func savedState() -> SavedWindow? {
         guard let window, !tabs.isEmpty else { return nil }
@@ -434,9 +463,20 @@ extension TerminalWindowController {
             var dir: ObjCBool = false
             let directory = leaf.directory.flatMap { FileManager.default.fileExists(atPath: $0, isDirectory: &dir) && dir.boolValue ? $0 : nil }
             unstarted.append((view, directory))
-            // Its session is gone (liberttyd ended, as at a reboot) while an
-            // agent ran in it: the new shell picks its conversation up again.
-            if let id = leaf.session, let conversation = Conversations.running(in: id, among: conversations),
+            // Its session is gone (liberttyd ended, as at a reboot) while a
+            // program in it had said how to start again, and the user trusts
+            // that program: the new shell starts it, where it was. A
+            // recorded command says more than the agent's own resume line
+            // (the flags it was started with), so it comes first.
+            var resumed = false
+            if let id = leaf.session, let resume = Restoration.recordedResume(for: id, config: config) {
+                if let recorded = resume.directory { unstarted[unstarted.count - 1].1 = recorded }
+                view.session.typeAtFirstPrompt(resume.command)
+                resumed = true
+            }
+            // Otherwise, an agent that ran in it: the new shell picks its
+            // conversation up again.
+            if !resumed, let id = leaf.session, let conversation = Conversations.running(in: id, among: conversations),
                let command = Conversations.resumeCommand(conversation) {
                 view.session.typeAtFirstPrompt(command)
                 view.resumedConversation = conversation

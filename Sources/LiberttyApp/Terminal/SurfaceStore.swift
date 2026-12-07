@@ -102,6 +102,10 @@ final class SurfaceStore {
 
     /// An OSC the terminal doesn't know: ours, or nothing.
     func received(_ content: String, truncated: Bool, terminal: GhosttyTerminal, session: TerminalSession) {
+        if content.hasPrefix("\(ProgramResume.osc);") {
+            session.programResumeReceived(content, truncated: truncated)
+            return
+        }
         guard content.hasPrefix("\(SurfaceProtocol.number);") || content == "\(SurfaceProtocol.number)" else { return }
         let (on, talks) = pendingLock.withLock { (enabledFlag, spoke) }
         guard on else { return }  // off: as if Libertty didn't know the sequence (no reply either)

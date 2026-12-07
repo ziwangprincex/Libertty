@@ -156,6 +156,11 @@ final class TerminalSession {
     private let lock = UnfairLock()
     private let io: DispatchQueue
     private var pty: TerminalBackend?
+    /// Takes this session's OSC 7577 reports (Program Resume), under the
+    /// liberttyd session's id and the token its program was started with;
+    /// nil unless the feature is on and that program has a token. Only
+    /// ever touched on the main thread.
+    private var recorder: ProgramResume.Recorder?
     private var pendingPtyResize: DispatchWorkItem?
     private var compressor: IdleCompressor?
     /// The liberttyd session this terminal shows (nil for a pty of our own):
@@ -206,6 +211,7 @@ final class TerminalSession {
         session.persistentID = id
         session.adoptRestoredState()
         session.connect(remote)
+        session.adoptRecorder()
         return session
     }
 
@@ -338,12 +344,17 @@ final class TerminalSession {
         defer { startedAt = CACurrentMediaTime() }
         var (executable, arguments, environment) = Self.launchSpec(command: command, shell: shellPath)
         let startDirectory = workingDirectory ?? NSHomeDirectory()
+        // A token of another terminal's pane (Libertty itself running in
+        // one) is never passed on; a pane's own comes from liberttyd, which
+        // makes a fresh one when `program-resume` is on.
+        environment[ProgramResume.tokenVariable] = nil
         if Persistence.enabled {
             let id = Persistence.newSessionID()
             environment["LIBERTTY_SESSION"] = id
-            let request = CreateRequest(id: id, executable: executable, arguments: arguments,
+            var request = CreateRequest(id: id, executable: executable, arguments: arguments,
                                         environment: environment, workingDirectory: startDirectory,
                                         size: size, scrollback: ConfigStore.shared.config.scrollbackLimit)
+            request.programResume = ConfigStore.shared.config.programResume ? true : nil
             do {
                 // On the main thread: a liberttyd being replaced is waited for
                 // a moment only, then the session is made in the background
@@ -378,6 +389,7 @@ final class TerminalSession {
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.hasExited = true
+                self.recorder?.end()  // the program ended: what it reported goes with it
                 self.programStatus.programFinished()
                 self.programStatus.setReadingSecret(false)
                 self.delegate?.sessionExited(self, status: status)
@@ -398,7 +410,7 @@ final class TerminalSession {
                 DispatchQueue.main.async {
                     guard let self else { return }
                     self.linkUp = up
-                    if up { self.hasConnectedOnce = true }
+                    if up { self.hasConnectedOnce = true; self.adoptRecorder() }
                     // The window may have resized while the link was down.
                     if up { self.pty?.resize(self.size) }
                     self.delegate?.sessionLinkChanged(self)
@@ -447,10 +459,41 @@ final class TerminalSession {
             local.startReading()
         }
         pty = backend
+        adoptRecorder()
     }
 
     /// End the program (its pane is closing).
-    func terminate() { pty?.terminate() }
+    func terminate() {
+        recorder?.end()
+        pty?.terminate()
+    }
+
+    // MARK: Program resume (OSC 7577)
+
+    /// The session's program was started with a token (`program-resume` is
+    /// on): from here on its reports are recorded under the session's id,
+    /// with the token and PATH liberttyd started it with. Nothing is
+    /// recorded without such a token, and a pane on another machine isn't
+    /// this Mac's to look at (nor is its record this Mac's to write).
+    private func adoptRecorder() {
+        // A session of our own pty (liberttyd wasn't there) was started
+        // without a token: nothing to record, and nothing to restore.
+        guard host == nil, let id = persistentID, let remote = pty as? RemotePTY else { return }
+        guard ConfigStore.shared.config.programResume, let given = remote.programResume else {
+            // Turned off, or liberttyd has no token for it any more: stop
+            // reading; what was recorded stays.
+            recorder?.letGo()
+            recorder = nil
+            return
+        }
+        guard recorder == nil else { return }
+        recorder = ProgramResume.Recorder(session: id, root: remote.pid, token: given.token, path: given.path)
+    }
+
+    /// An OSC the terminal didn't know, while output is parsed: OSC 7577.
+    func programResumeReceived(_ content: String, truncated: Bool) {
+        recorder?.received(content, truncated: truncated)
+    }
 
     /// Let go of the session without ending it, as quitting does (probes).
     func detachForProbe() { pty?.detach() }

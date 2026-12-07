@@ -49,6 +49,17 @@ public final class RemotePTY: TerminalBackend {
         defer { stateLock.unlock() }
         return currentForeground
     }
+    /// What this session's programs need to report (OSC 7577), as liberttyd
+    /// said when this attached: the token they were given and the `PATH`
+    /// they were started with. Nil unless liberttyd has `program-resume`
+    /// on for the session — and nil for another machine's liberttyd, whose
+    /// token is not this Mac's to hold.
+    public var programResume: (token: String, path: String?)? {
+        stateLock.lock()
+        defer { stateLock.unlock() }
+        return currentProgramResume
+    }
+    private var currentProgramResume: (token: String, path: String?)?
     private var currentForeground: SessionProgram?
     /// liberttyd watches coding agents' screens itself (AgentWatch): what a
     /// window reads on them needn't be told it.
@@ -275,8 +286,11 @@ public final class RemotePTY: TerminalBackend {
     /// What an attach (or create) said beyond its pid: the program in front,
     /// and whether liberttyd watches agents' screens.
     private func took(_ header: [String: Any], tell: Bool = false) {
+        let token = header["resumeToken"] as? String
         stateLock.lock()
         agentsWatched = header["agentScreen"] as? Bool ?? false
+        currentProgramResume = !address.isRemote && token.map(ProgramResume.validToken) == true
+            ? (token!, header["resumePath"] as? String) : nil
         stateLock.unlock()
         // Back from a dropped link or a new liberttyd: what was heard before
         // may have closed meanwhile. The attach says the ports again when
