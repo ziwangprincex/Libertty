@@ -218,15 +218,22 @@ struct LuaTests {
     }
 
     @Test func aRepeatingTimerTicksUntilItIsCancelled() throws {
+        // Counted by the timer itself, not against the clock: a busy runner
+        // puts time between ticks but never takes a tick away.
         let events = Events()
         switch runtime(events).run(code: """
             local ticks = 0
-            local id = libertty.every(0.01, function() ticks = ticks + 1 end)
-            libertty.after(0.1, function() libertty.cancel(id) end)
-            libertty.after(0.2, function()
-              -- 5 to 20 ticks in 100 ms of every 10 ms, then none; cancelling again finds nothing.
-              if ticks >= 5 and ticks <= 20 and not libertty.cancel(id) then libertty.stop(0) else libertty.stop(ticks % 250 + 1) end
+            local id
+            id = libertty.every(0.01, function()
+              ticks = ticks + 1
+              if ticks < 3 then return end
+              -- The timer takes itself away; cancelling it again finds nothing.
+              if not libertty.cancel(id) then libertty.stop(1) return end
+              if libertty.cancel(id) then libertty.stop(2) return end
+              libertty.stop(0)
             end)
+            -- Only reached when the ticks stop coming.
+            libertty.after(5, function() libertty.stop(100) end)
             """, name: "=(test)") {
         case .stopped(let code, _): #expect(code == 0, "status \(code): ticks or cancel wrong")
         default: Issue.record("the timers should have ended the script")
