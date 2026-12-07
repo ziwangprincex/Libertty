@@ -8,6 +8,13 @@ import Foundation
 enum WebPage {
     static func html(nonce: String) -> String { template.replacingOccurrences(of: "{{NONCE}}", with: nonce) }
 
+    /// `/pair`: where a device that scanned the pairing code lands. The code
+    /// is in the link's fragment, which no request carries; the script puts
+    /// it in the form and sends it as a `POST /pair` of this host only. It
+    /// gets a device token of its own back, keeps it in localStorage and
+    /// goes on to the page every device uses.
+    static func pairHTML(nonce: String) -> String { pairTemplate.replacingOccurrences(of: "{{NONCE}}", with: nonce) }
+
     private static let template = #"""
 <!doctype html>
 <html lang="en">
@@ -72,10 +79,13 @@ enum WebPage {
 <div id="notice"></div>
 <script nonce="{{NONCE}}">
 (() => {
-  const token = location.hash.slice(1);
+  // The link's secret, or the token this browser was paired with (the
+  // pairing page left it here), when it's opened without the link.
+  let token = location.hash.slice(1) || localStorage.getItem("libertty-device-token") || "";
   const $ = (id) => document.getElementById(id);
   const screen = $("screen"), cursor = $("cursor"), panes = $("panes"), status = $("status"), input = $("input");
   let ws = null, watching = sessionStorage.getItem("libertty-pane"), canType = true, ctrl = false;
+  let refusals = 0;  // connections refused before they opened, in a row
   let cell = { w: 8, h: 17 }, cols = 80, rows = 24, cursorAt = null;
   const palette = document.createElement("style");
   document.head.appendChild(palette);
@@ -127,8 +137,16 @@ enum WebPage {
     if (!token) { setStatus("open the link Libertty shows (with its #secret)", true); return; }
     const scheme = location.protocol === "https:" ? "wss://" : "ws://";
     ws = new WebSocket(scheme + location.host + "/ws?t=" + encodeURIComponent(token));
-    ws.onopen = () => setStatus("connected");
-    ws.onclose = () => { setStatus("reconnecting…", true); setTimeout(connect, 2000); };
+    let opened = false;
+    ws.onopen = () => { opened = true; refusals = 0; setStatus("connected"); };
+    // A server that refused the secret (a revoked device, a link that was
+    // replaced) would be asked again every two seconds: back off instead, to
+    // a minute. A connection that dropped after opening is another matter.
+    ws.onclose = () => {
+      setStatus("reconnecting…", true);
+      const wait = opened ? 2000 : Math.min(2000 * Math.pow(2, refusals++), 60000);
+      setTimeout(connect, wait);
+    };
     ws.onmessage = (event) => {
       const m = JSON.parse(event.data);
       if (m.t === "hello") {
@@ -225,6 +243,96 @@ enum WebPage {
   window.addEventListener("resize", fit);
   fit();
   connect();
+})();
+</script>
+</body>
+</html>
+"""#
+}
+
+private extension WebPage {
+    static let pairTemplate = #"""
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'nonce-{{NONCE}}'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<title>Pair with Libertty</title>
+<link rel="icon" href="/favicon.ico">
+<style>
+  :root { --fg: #cdd6f4; --bg: #1e1e2e; color-scheme: dark; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; min-height: 100%; background: var(--bg); color: var(--fg);
+    font: 16px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+  body { display: flex; align-items: center; justify-content: center; padding: 24px; }
+  form { width: 100%; max-width: 320px; display: flex; flex-direction: column; gap: 12px; }
+  h1 { font-size: 20px; margin: 0; }
+  label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; opacity: .8; }
+  input { font: inherit; padding: 10px 12px; border-radius: 8px; border: 1px solid #8886; background: #8881; color: inherit; }
+  #code { font: 22px ui-monospace, Menlo, monospace; letter-spacing: .12em; text-transform: uppercase; text-align: center; }
+  button { font: inherit; padding: 10px 12px; border-radius: 8px; border: 1px solid #8884; background: #89b4fa44; color: inherit; }
+  button:disabled { opacity: .5; }
+  #message { min-height: 2.6em; font-size: 14px; opacity: .85; }
+  #message.bad { color: #f38ba8; opacity: 1; }
+  small { font-size: 12px; opacity: .6; line-height: 1.4; }
+</style>
+</head>
+<body>
+<form id="form" autocomplete="off">
+  <h1>Pair with Libertty</h1>
+  <label>Code
+    <input id="code" name="code" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false"
+           inputmode="text" maxlength="12" required>
+  </label>
+  <label>Name this device
+    <input id="name" name="name" maxlength="40" autocapitalize="words" autocomplete="off">
+  </label>
+  <button id="go" type="submit">Pair</button>
+  <div id="message" role="status"></div>
+  <small>This device gets its own access to this Mac's terminals. You can take it away again in Libertty ▸ Web Access.</small>
+</form>
+<script nonce="{{NONCE}}">
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const code = $("code"), name = $("name"), go = $("go"), message = $("message");
+  const say = (text, bad) => { message.textContent = text; message.classList.toggle("bad", !!bad); };
+
+  // The code came in the link's fragment: only this page has seen it.
+  let given = location.hash.slice(1).replace(/[\s-]/g, "").toUpperCase();
+  if (given) { code.value = given; say("Press Pair to finish."); }
+  else { say("Type the code Libertty shows."); }
+  // It has done its work; what follows is a normal link.
+  try { history.replaceState(null, "", location.pathname); } catch (e) {}
+
+  const guessed = /iPhone|iPad|iPod|Macintosh|Mac OS X/.test(navigator.userAgent) ? "" : "Phone";
+  if (guessed && !name.value) { name.value = guessed; }
+  name.placeholder = guessed || "Phone";
+
+  $("form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const typed = code.value.replace(/[\s-]/g, "").toUpperCase();
+    if (!typed) { say("Type the code Libertty shows.", true); return; }
+    go.disabled = true;
+    say("Pairing…");
+    try {
+      const body = new URLSearchParams({ code: typed, name: name.value.trim() });
+      const response = await fetch("/pair", { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body });
+      const answer = await response.json();
+      if (answer.ok && answer.token) {
+        localStorage.setItem("libertty-device-token", answer.token);
+        say("Paired. Opening…");
+        // The page every device uses takes the token as its link's fragment.
+        location.replace("/#" + encodeURIComponent(answer.token));
+        return;
+      }
+      say(answer.error || "Libertty didn't pair this device.", true);
+    } catch (e) {
+      say("Couldn't reach Libertty. Check that this device is on the same network.", true);
+    }
+    go.disabled = false;
+  });
 })();
 </script>
 </body>

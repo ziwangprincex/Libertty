@@ -51,9 +51,23 @@ final class WebAccess {
     static let changed = Notification.Name("LiberttyWebAccessChanged")
     private static let tokenKey = "WebAccessToken"
 
-    /// The secret every connection must present. Tests bring their own
+    /// The devices paired with this Mac (their tokens' hashes), and the pairing codes waiting to be used.
+    let devices: WebDeviceStore
+    private(set) var pairingCodes: [PairingCode] = []
+    private let givenToken: String?
+
+    /// A server of its own, for tests: `token` is its master link's secret
+    /// (nothing is read from or written to UserDefaults), `devices` where it
+    /// keeps paired devices.
+    init(devices: WebDeviceStore = .shared, token: String? = nil) {
+        self.devices = devices
+        self.givenToken = token
+    }
+
+    /// The secret the master link carries. Tests bring their own
     /// (`LIBERTTY_WEB_TOKEN`), which is never saved.
-    private(set) lazy var token: String = ProcessInfo.processInfo.environment["LIBERTTY_WEB_TOKEN"]
+    private(set) lazy var token: String = givenToken
+        ?? ProcessInfo.processInfo.environment["LIBERTTY_WEB_TOKEN"]
         ?? UserDefaults.standard.string(forKey: Self.tokenKey) ?? newToken()
 
     private func newToken() -> String {
@@ -74,6 +88,9 @@ final class WebAccess {
     }
 
     func apply(_ config: Config) {
+        // +pair and +devices reach the app however Web Access is set, and
+        // only the app itself answers them: a test's own server must not.
+        if self === WebAccess.shared { WebPairingRequests.start() }
         allowsInput = config.webAccessInput
         let wanted = Mode(rawValue: config.webAccess) ?? .off
         let wantedPort = UInt16(clamping: config.webAccessPort)
@@ -135,6 +152,7 @@ final class WebAccess {
         listener?.cancel()
         listener = nil
         listening = false
+        pairingCodes = []
         clients.values.forEach { $0.close() }
         clients = [:]
         NotificationCenter.default.post(name: Self.changed, object: nil)
@@ -248,37 +266,175 @@ final class WebAccess {
 
     // MARK: Who may connect
 
-    /// Constant time, so timing says nothing about the secret.
-    func accepts(_ presented: String) -> Bool {
-        let a = Array(presented.utf8), b = Array(token.utf8)
-        guard a.count == b.count else { return false }
-        return zip(a, b).reduce(0) { $0 | ($1.0 ^ $1.1) } == 0
+    /// Who presented a token: the master link, or a paired device (by ID).
+    enum Presented: Equatable {
+        case master, device(String), none
     }
+
+    /// The master link or any device that hasn't been revoked. Constant time:
+    /// the master token and every device's hash are compared whatever is
+    /// presented, so timing says nothing about the secret or about which
+    /// device, if any, is close.
+    func identify(_ presented: String) -> Presented {
+        let isMaster = WebSecret.same(presented, token)
+        let device = devices.device(forToken: presented)
+        if isMaster { return .master }
+        return device.map { .device($0.id) } ?? .none
+    }
+
+    func accepts(_ presented: String) -> Bool { identify(presented) != .none }
 
     private var failures: [Date] = []
 
     /// Wrong secrets, recently: past a few a minute, everyone waits.
-    var throttled: Bool {
+    var throttled: Bool { recentFailures >= 10 }
+
+    /// The wrong secrets of the last minute (the master link's and pairing's together).
+    var recentFailures: Int {
         failures.removeAll { Date().timeIntervalSince($0) > 60 }
-        return failures.count >= 10
+        return failures.count
     }
 
     func recordFailure() { failures.append(Date()) }
 
+    // MARK: Pairing
+
+    /// A one-time code that pairs a device: 8 characters, good for two minutes unless `ttl` says otherwise.
+    struct PairingCode: Equatable {
+        var code: String
+        var name: String
+        var expires: Date
+        /// Wrong codes tried while it was waiting; at five it dies.
+        var wrongTries = 0
+    }
+
+    nonisolated static let codeLifetime: TimeInterval = 120
+    nonisolated static let codeWrongTries = 5
+    /// Codes waiting at once; a new one beyond this replaces the oldest.
+    nonisolated static let codeLimit = 16
+
+    /// What a `POST /pair` came to.
+    enum Pairing: Equatable {
+        case paired(token: String, device: WebDevice)
+        case wrong
+        /// Too many wrong secrets lately.
+        case throttled
+        /// The devices file can't be read, so nothing can be paired.
+        case unavailable
+    }
+
+    /// A new pairing code, or nil while Web Access is off (or the system's
+    /// random numbers fail: a code must never be guessable).
+    func newPairingCode(name: String = "", ttl: TimeInterval = codeLifetime) -> PairingCode? {
+        guard mode != .off, ttl.isFinite, ttl > 0, let code = WebSecret.newCode() else { return nil }
+        pairingCodes.removeAll { $0.expires <= Date() }
+        let pairing = PairingCode(code: code, name: name.trimmingCharacters(in: .whitespacesAndNewlines),
+                                  expires: Date().addingTimeInterval(ttl))
+        pairingCodes.append(pairing)
+        if pairingCodes.count > Self.codeLimit { pairingCodes.removeFirst(pairingCodes.count - Self.codeLimit) }
+        NotificationCenter.default.post(name: Self.changed, object: nil)
+        return pairing
+    }
+
+    /// Exchange a code for a device token of its own. A code is good once,
+    /// until it expires, and until five wrong codes are tried against it.
+    func pair(submitted: String, name: String) -> Pairing {
+        guard !throttled else { return .throttled }
+        pairingCodes.removeAll { $0.expires <= Date() }
+        let typed = WebSecret.normalizedCode(submitted)
+        var matched: Int?
+        // Every waiting code is compared, and the one that matched is
+        // remembered: how long this takes says nothing about which is right.
+        for (i, waiting) in pairingCodes.enumerated() {
+            if WebSecret.same(typed, waiting.code) { matched = i }
+        }
+        guard let matched else {
+            // A wrong code counts against every code waiting, and one that has
+            // taken five wrong tries is done for.
+            recordFailure()
+            for i in pairingCodes.indices { pairingCodes[i].wrongTries += 1 }
+            pairingCodes.removeAll { $0.wrongTries >= Self.codeWrongTries }
+            return .wrong
+        }
+        let code = pairingCodes[matched]
+        // A name given with the code (`+pair --name`, the panel) is the one
+        // the device gets; the name it types on the page is for when there is none.
+        guard devices.loadError == nil, let token = WebSecret.newToken(),
+              let device = devices.add(name: code.name.isEmpty ? name : code.name, token: token) else { return .unavailable }
+        pairingCodes.remove(at: matched)
+        devices.touch(id: device.id)
+        NotificationCenter.default.post(name: Self.changed, object: nil)
+        return .paired(token: token, device: device)
+    }
+
+    /// Forget a device: its token stops working at once, and its open pages disconnect.
+    @discardableResult
+    func revokeDevice(id: String) -> Bool {
+        guard devices.revoke(id: id) != nil else { return false }
+        clients.values.filter { $0.deviceID == id }.forEach { $0.close() }
+        NotificationCenter.default.post(name: Self.changed, object: nil)
+        return true
+    }
+
+    /// What `libertty +pair` and `+devices` ask of the running app.
+    func answer(_ info: [String: String]) -> [String: String] {
+        switch info["kind"] {
+        case "pair":
+            guard mode != .off else { return ["result": "off"] }
+            guard listening else { return ["result": "unreachable", "message": lastError ?? "it isn't listening on port \(port)"] }
+            // A code lives at most a day, however long it was asked for.
+            let asked = info["ttl"].flatMap(Double.init) ?? Self.codeLifetime
+            let ttl = asked.isFinite ? min(max(asked, 1), 86_400) : Self.codeLifetime
+            guard let code = newPairingCode(name: info["name"] ?? "", ttl: ttl) else { return ["result": "off"] }
+            let urls = pairURLs(code.code)
+            guard !urls.isEmpty else { return ["result": "unreachable", "message": "it doesn't have its Tailscale name yet"] }
+            let json = (try? JSONSerialization.data(withJSONObject: urls)) ?? Data("[]".utf8)
+            return ["result": "ok", "code": code.code, "url": urls.first ?? "", "urls": String(decoding: json, as: UTF8.self),
+                    "name": WebDeviceStore.cleanName(code.name), "mode": mode.rawValue, "expires_in": String(Int(ceil(max(0, code.expires.timeIntervalSinceNow))))]
+        case "devices":
+            let op = info["op"] ?? "list"
+            switch op {
+            case "list": return ["result": "ok", "devices": devices.listJSON()]
+            case "revoke", "rename":
+                switch devices.lookup(info["id"] ?? "") {
+                case .none: return ["result": "none"]
+                case .several: return ["result": "several"]
+                case .found(let device):
+                    if op == "revoke" {
+                        revokeDevice(id: device.id)
+                        return ["result": "ok", "id": device.id, "name": device.name]
+                    }
+                    let cleaned = WebDeviceStore.cleanName(info["name"] ?? "")
+                    devices.renameDevice(id: device.id, to: cleaned)
+                    NotificationCenter.default.post(name: Self.changed, object: nil)
+                    return ["result": "ok", "id": device.id, "name": cleaned]
+                }
+            default: return ["result": "unknown"]
+            }
+        default:
+            return ["result": "unknown"]
+        }
+    }
+
     // MARK: Links
 
     /// Where to open it: this Mac's name and addresses (local network), or 127.0.0.1.
-    var links: [String] {
+    var links: [String] { bases.map { $0 + "/#" + token } }
+
+    /// Where to pair a device: the code after `#`, where no request line carries it.
+    func pairURLs(_ code: String) -> [String] { bases.map { $0 + "/pair#" + code } }
+
+    private var bases: [String] {
         guard mode != .off else { return [] }
-        let fragment = ":\(port)/#\(token)"
-        if mode == .local { return ["http://127.0.0.1" + fragment] }
-        if mode == .tailscale { return tailnetName.map { ["https://" + $0 + fragment] } ?? [] }
+        let host = ":\(port)"
+        if mode == .local { return ["http://127.0.0.1" + host] }
+        if mode == .tailscale { return tailnetName.map { ["https://" + $0 + host] } ?? [] }
         var hosts: [String] = []
         if let name = Host.current().localizedName?.replacingOccurrences(of: " ", with: "-"), !name.isEmpty {
             hosts.append(name + ".local")
         }
         hosts += Self.addresses()
-        return hosts.map { "http://" + $0 + fragment }
+        return hosts.map { "http://" + $0 + host }
     }
 
     private static func addresses() -> [String] {
@@ -306,7 +462,11 @@ final class WebClient {
     private weak var server: WebAccess?
     private var buffer = Data()
     private var upgraded = false
+    /// An answer has gone out: nothing more is read as a request.
+    private var responded = false
     private var fragments = Data()
+    /// The paired device this connection came in as, if it did.
+    private(set) var deviceID: String?
 
     private var watched: String?
     private var sentStyle = ""
@@ -361,43 +521,125 @@ final class WebClient {
     // MARK: HTTP
 
     private func parseRequest() {
+        guard !responded else { return }
         guard let end = buffer.range(of: Data("\r\n\r\n".utf8)) else {
             if buffer.count > 16_384 { respond(431, "Request Header Fields Too Large") }
             return
         }
         let head = String(decoding: buffer[..<end.lowerBound], as: UTF8.self)
-        buffer.removeSubrange(..<end.upperBound)
         let lines = head.components(separatedBy: "\r\n")
         let parts = lines.first?.split(separator: " ").map(String.init) ?? []
-        guard parts.count >= 2, parts[0] == "GET" else { return respond(405, "Method Not Allowed") }
+        guard parts.count >= 2, parts[0] == "GET" || parts[0] == "POST" else { return respond(405, "Method Not Allowed") }
         var headers: [String: String] = [:]
         for line in lines.dropFirst() {
             guard let colon = line.firstIndex(of: ":") else { continue }
             headers[line[..<colon].lowercased()] = line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)
         }
+        // A form's body may come in a packet of its own: the request is taken
+        // only once all of it is here.
+        if parts[0] == "POST" {
+            guard let length = headers["content-length"].flatMap(Int.init), length >= 0 else { return respond(411, "Length Required") }
+            guard length <= Self.pairBodyLimit else { return respond(413, "Content Too Large") }
+            guard buffer.endIndex >= end.upperBound + length else { return }
+        }
+        buffer.removeSubrange(..<end.upperBound)
         let target = URLComponents(string: parts[1])
-        switch target?.path {
-        case "/", "/index.html":
-            // A fresh nonce each time: only the page's own script may run.
-            var bytes = [UInt8](repeating: 0, count: 16)
-            _ = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
-            let nonce = Data(bytes).base64EncodedString()
+        switch (parts[0], target?.path) {
+        case ("GET", "/"), ("GET", "/index.html"):
+            guard let nonce = Self.nonce() else { return respond(500, "Internal Server Error") }
             respond(200, "OK", type: "text/html; charset=utf-8", body: Data(WebPage.html(nonce: nonce).utf8),
                     extra: "Content-Security-Policy: default-src 'none'; script-src 'nonce-\(nonce)'; style-src 'unsafe-inline'; connect-src ws: wss:; img-src 'self' data:\r\n")
-        case "/favicon.ico":
+        case ("GET", "/pair"):
+            guard let nonce = Self.nonce() else { return respond(500, "Internal Server Error") }
+            respond(200, "OK", type: "text/html; charset=utf-8", body: Data(WebPage.pairHTML(nonce: nonce).utf8),
+                    extra: "Content-Security-Policy: default-src 'none'; script-src 'nonce-\(nonce)'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; form-action 'none'\r\n")
+        case ("GET", "/favicon.ico"):
             if let icon = AppResources.url("favicon.ico").flatMap({ try? Data(contentsOf: $0) }) {
                 respond(200, "OK", type: "image/x-icon", body: icon)
             } else {
                 respond(404, "Not Found")
             }
-        case "/ws":
+        case ("GET", "/ws"):
             upgrade(headers: headers, token: target?.queryItems?.first { $0.name == "t" }?.value ?? "")
+        case ("POST", "/pair"):
+            pair(headers: headers)
         default:
             respond(404, "Not Found")
         }
     }
 
+    /// A fresh nonce each time: only the page's own script may run.
+    private static func nonce() -> String? {
+        WebSecret.randomBytes(16).map { Data($0).base64EncodedString() }
+    }
+
+    /// The most a pairing form may be: a code and a name.
+    static let pairBodyLimit = 1024
+
+    /// `POST /pair`: a pairing code for a device token of its own. The code
+    /// is in the form's body (it came to the page as the link's fragment,
+    /// which no request carries).
+    private func pair(headers: [String: String]) {
+        guard let server else { return respond(400, "Bad Request") }
+        // A form on another site may not guess at codes from here. Its tries
+        // count like any other wrong code (a browser sends such a form
+        // without asking first).
+        guard !foreign(headers, server: server) else {
+            server.recordFailure()
+            return respond(403, "Forbidden")
+        }
+        guard headers["content-type"]?.lowercased().hasPrefix("application/x-www-form-urlencoded") == true else {
+            return respond(415, "Unsupported Media Type")
+        }
+        let length = headers["content-length"].flatMap(Int.init) ?? 0
+        guard buffer.count >= length else { return }  // the rest is still coming
+        let body = String(decoding: buffer.prefix(length), as: UTF8.self)
+        buffer.removeFirst(length)
+        let form = Self.form(body)
+        let answer = server.pair(submitted: form["code"] ?? "", name: form["name"] ?? "")
+        let json: [String: Any]
+        let status: (Int, String)
+        switch answer {
+        case .paired(let token, _):
+            json = ["ok": true, "token": token]
+            status = (200, "OK")
+        case .wrong:
+            json = ["ok": false, "error": "That code isn't right, or it has expired. Ask Libertty for a new one."]
+            status = (403, "Forbidden")
+        case .throttled:
+            json = ["ok": false, "error": "Too many wrong codes. Wait a minute, then ask Libertty for a new code."]
+            status = (429, "Too Many Requests")
+        case .unavailable:
+            json = ["ok": false, "error": "Libertty can't save paired devices right now."]
+            status = (503, "Service Unavailable")
+        }
+        // The token goes to the device that asked, and nowhere else.
+        respond(status.0, status.1, type: "application/json", body: Data((try? JSONSerialization.data(withJSONObject: json)) ?? Data("{}".utf8)))
+    }
+
+    /// An `application/x-www-form-urlencoded` body: the first value of each name.
+    static func form(_ body: String) -> [String: String] {
+        func decode(_ text: Substring) -> String {
+            (text.replacingOccurrences(of: "+", with: " ").removingPercentEncoding ?? String(text))
+        }
+        var out: [String: String] = [:]
+        for pair in body.split(separator: "&") {
+            let halves = pair.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
+            let name = decode(halves[0])
+            if out[name] == nil { out[name] = halves.count > 1 ? decode(halves[1]) : "" }
+        }
+        return out
+    }
+
+    /// Whether the request came from a page of another site.
+    private func foreign(_ headers: [String: String], server: WebAccess) -> Bool {
+        guard let origin = headers["origin"], let host = headers["host"] else { return false }
+        return URL(string: origin)?.hostAndPort != host && !server.trustedOrigins.contains(origin.lowercased())
+    }
+
     private func respond(_ status: Int, _ reason: String, type: String = "text/plain", body: Data? = nil, extra: String = "") {
+        guard !responded else { return }
+        responded = true
         let body = body ?? Data((reason + "\n").utf8)
         var head = "HTTP/1.1 \(status) \(reason)\r\nContent-Type: \(type)\r\nContent-Length: \(body.count)\r\n" + extra
         head += "Cache-Control: no-store\r\nX-Frame-Options: DENY\r\nReferrer-Policy: no-referrer\r\n"
@@ -413,14 +655,18 @@ final class WebClient {
         }
         // Only the page Libertty served (same host and port) may open it.
         // Or (Tailscale) the tailnet address it was served at.
-        if let origin = headers["origin"], let host = headers["host"], URL(string: origin)?.hostAndPort != host,
-           !server.trustedOrigins.contains(origin.lowercased()) {
-            return respond(403, "Forbidden")
-        }
+        if foreign(headers, server: server) { return respond(403, "Forbidden") }
         guard !server.throttled else { return respond(429, "Too Many Requests") }
-        guard server.accepts(token) else {
+        // A revoked or unknown device token is refused as a wrong master link is.
+        switch server.identify(token) {
+        case .none:
             server.recordFailure()
             return respond(403, "Forbidden")
+        case .master:
+            break
+        case .device(let id):
+            deviceID = id
+            server.devices.touch(id: id)
         }
         let accept = Data(Insecure.SHA1.hash(data: Data((key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").utf8))).base64EncodedString()
         let head = "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: \(accept)\r\n\r\n"
