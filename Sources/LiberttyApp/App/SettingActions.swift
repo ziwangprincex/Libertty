@@ -83,7 +83,8 @@ enum SettingActions {
 
     /// Whether a `keybind` value binds a key to an action that changes a guarded setting.
     static func bindsGuarded(_ keybind: String) -> Bool {
-        guard let (_, action, _) = Keybinds.parse(keybind) else { return false }
+        // Whatever kind of line it is (a mode's key included).
+        guard let action = Keybinds.action(of: keybind) else { return false }
         return changesGuarded(action)
     }
 

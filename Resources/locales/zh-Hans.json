@@ -1107,5 +1107,6 @@
   "Swap Pane Up": "交换上方窗格",
   "Swap Pane Down": "交换下方窗格",
   "Reset Input Modes": "重置输入模式",
-  "Zoom with Control-Scroll": "按住 Control 滚动缩放"
+  "Zoom with Control-Scroll": "按住 Control 滚动缩放",
+  "Key mode %@": "按键模式 %@"
 }

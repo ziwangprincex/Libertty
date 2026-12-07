@@ -469,6 +469,12 @@ struct Config: Equatable {
             + "KEY>KEY=ACTION is a sequence, keys pressed one after another (a prefix key, as tmux has): "
             + "ctrl+b>v=new_split:right; ctrl+b>ctrl+b=text:\\x02 still sends the prefix itself. Nothing times out; "
             + "a key that isn't part of the sequence sends the keys so far to the program. In terminal panes. "
+            + "Key modes: MODE/KEY=ACTION binds a key in the named mode (a mode exists as soon as a key is bound in it), "
+            + "KEY=enter_mode:MODE turns it on (enter_mode:MODE:once: off again after one of its keys has acted), "
+            + "exit_mode and exit_all_modes turn it off, and Escape leaves the innermost mode unless the mode binds it. "
+            + "A mode's keys are looked up before the others, innermost mode first; a key no mode binds does what it does "
+            + "outside the mode, unless mode:MODE=exclusive says the mode ignores every key it doesn't bind. "
+            + "MODE/KEY=unbind removes a key from a mode and blocks it there; mode:MODE=unbind removes the mode. "
             + "See libertty +list-keybinds and libertty +list-actions."),
         ("global-hotkey", "Show or hide Libertty from any app (shorthand for keybind = global:KEY=toggle_visibility)."),
         ("global-new-window-hotkey", "Open a new window from any app (shorthand for keybind = global:KEY=new_window)."),
@@ -829,7 +835,17 @@ struct Config: Equatable {
             }
         }
         visit(url, optional: true, label: nil)
+        // A key that enters a key mode that isn't there does nothing: say so
+        // once every file is in (a mode's keys may be in a file included after).
+        warnings += undefinedModeWarnings(config.keybindTable)
         return (config, warnings, files)
+    }
+
+    /// What to say about `enter_mode:NAME` lines naming a mode `keybinds` has no table for.
+    static func undefinedModeWarnings(_ keybinds: Keybinds) -> [String] {
+        keybinds.undefinedModes.map {
+            "keybind: enter_mode:\($0) names no mode: bind a key in it (keybind = \($0)/KEY=ACTION)"
+        }
     }
 
     /// Apply one key. Returns a problem description, or nil when accepted.

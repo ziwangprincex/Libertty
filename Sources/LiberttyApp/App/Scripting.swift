@@ -221,6 +221,8 @@ final class ScriptPerformActionCommand: ScriptCommand {
         // What lets programs drive Libertty or read your pages is changed
         // in Settings or the config file (SettingActions.guarded), not by a script.
         if SettingActions.changesGuarded(action) { return fail(L10n.t("Libertty doesn't take this from scripts."), -10_004) }
+        // (A key mode changes what every key does until Escape: bind it to a key.)
+        if case .enterMode = action { return fail(L10n.t("Libertty doesn't take this from scripts."), -10_004) }
         let target = Scripting.pane(arguments["session"])
         if arguments["session"] != nil, target == nil { return fail(L10n.t("No such session."), -1728) }
         return ActionDispatcher.perform(action, in: target?.1, controller: target?.0)

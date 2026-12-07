@@ -526,8 +526,9 @@ enum CLI {
 
     private static func listKeybinds(_ args: [String]) -> Int32 {
         let table = args.contains("--default") ? Keybinds(entries: []) : store.keybinds
+        let modes = table.modeBindings
         let width = ((table.local + table.global).map { $0.trigger.configString.count + 7 }
-            + table.sequences.map(\.triggers.configString.count)).max() ?? 0
+            + table.sequences.map(\.triggers.configString.count) + modes.map(\.keys.count)).max() ?? 0
         for b in table.global {
             print(("global:" + b.trigger.configString).padding(toLength: width, withPad: " ", startingAt: 0)
                   + " = " + b.action.configString)
@@ -537,6 +538,11 @@ enum CLI {
         }
         for s in table.sequences {
             print(s.triggers.configString.padding(toLength: width, withPad: " ", startingAt: 0) + " = " + s.action.configString)
+        }
+        // Key modes last, after a line of their own: `mode:resize = exclusive`, `resize/left = …`.
+        if !modes.isEmpty { print() }
+        for row in modes {
+            print(row.keys.padding(toLength: width, withPad: " ", startingAt: 0) + " = " + row.action)
         }
         return 0
     }
@@ -566,7 +572,9 @@ enum CLI {
             return 1
         }
         guard ActionDispatcher.allowedRemotely(action) else {
-            fail("\(text) can't be sent from outside Libertty (it would type into a terminal); bind it to a key instead")
+            let why = text.hasPrefix("enter_mode") ? "it would leave the keyboard in a key mode until Escape"
+                : "it would type into a terminal"
+            fail("\(text) can't be sent from outside Libertty (\(why)); bind it to a key instead")
             return 1
         }
         guard liberttyRunning else { fail("Libertty isn't running"); return ExitCode.unreachable }

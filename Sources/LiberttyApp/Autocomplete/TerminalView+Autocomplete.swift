@@ -97,6 +97,10 @@ extension TerminalView {
     /// A key, before keybinds see it: the list's keys while it's open, and
     /// the accept keys while a suggestion shows. Whether it was taken.
     func handleAutocompleteKey(_ event: NSEvent) -> Bool {
+        // A key mode that has its own use for the key (bound, blocked, or
+        // exclusive) has it first; anything else goes on as if no mode were on.
+        if KeyModes.shared.isActive,
+           ConfigStore.shared.keybinds.modeTakes(Trigger.candidates(for: event), stack: KeyModes.shared.frames) { return false }
         let state = autocomplete
         if let list = state.list {
             switch list.handle(event) {

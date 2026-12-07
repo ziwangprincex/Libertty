@@ -179,6 +179,15 @@ enum ActionDispatcher {
         case .quit: NSApp.terminate(nil)
         case .ignore: break
         case .unbind: return false
+        // Key modes (KeyModes): on for every pane at once, like Rex's client-wide modes.
+        case .enterMode(let name, let once):
+            // No such mode: the key is still taken (a bound key never reaches the program), and says so.
+            if !KeyModes.shared.enter(name, once: once, in: ConfigStore.shared.keybinds) { NSSound.beep() }
+            return true
+        // Leaving when no mode is on does nothing — and still takes the key,
+        // which mustn't reach the program as typing.
+        case .exitMode: KeyModes.shared.exit(); return true
+        case .exitAllModes: KeyModes.shared.exitAll(); return true
         }
         return true
     }
@@ -192,6 +201,9 @@ enum ActionDispatcher {
         switch action {
         case .text, .csi, .esc, .pasteFromClipboard, .insertFile, .insertPhoto, .quit, .unbind, .toggleSecureInput,
              .toggleReadonly: return false
+        // Entering a mode from outside would leave keys doing something else
+        // until Escape (an exclusive one swallows every key): not for a script.
+        case .enterMode: return false
         case .writeScrollbackFile("paste"), .writeSelectionFile("paste"): return false
         default: return true
         }
