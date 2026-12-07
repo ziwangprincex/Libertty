@@ -388,11 +388,8 @@ public enum ProgramResume {
 }
 
 /// The C library's `write`, named so that it isn't mistaken for a method.
-#if canImport(Darwin)
-private let systemWrite = Darwin.write
-#else
-private let systemWrite = Glibc.write
-#endif
+/// (`Platform.swift` names the C library for every target, musl included.)
+private let systemWrite = sysWrite
 
 // MARK: - Records
 
@@ -841,7 +838,11 @@ extension ProgramResume {
             let now = Date().timeIntervalSince1970
             for name in (try? FileManager.default.contentsOfDirectory(atPath: dir)) ?? [] {
                 var st = stat()
+                #if os(Linux)
+                let modified = st.st_mtim.tv_sec
+                #else
                 let modified = st.st_mtimespec.tv_sec
+                #endif
                 if lstat(dir + "/" + name, &st) == 0, now - Double(modified) > 3600 { unlink(dir + "/" + name) }
             }
             let path = dir + "/" + newToken()

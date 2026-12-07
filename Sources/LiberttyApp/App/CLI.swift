@@ -549,8 +549,14 @@ enum CLI {
     private static func listKeybinds(_ args: [String]) -> Int32 {
         let table = args.contains("--default") ? Keybinds(entries: []) : store.keybinds
         let modes = table.modeBindings
-        let width = ((table.local + table.global).map { $0.trigger.configString.count + 7 }
-            + table.sequences.map(\.triggers.configString.count) + modes.map(\.keys.count)).max() ?? 0
+        // Each column kept apart: one expression over all of them is more
+        // than the compiler can type in time.
+        var widths: [Int] = []
+        for b in table.local { widths.append(b.trigger.configString.count + 7) }
+        for b in table.global { widths.append(b.trigger.configString.count + 7) }
+        for s in table.sequences { widths.append(s.triggers.configString.count) }
+        for row in modes { widths.append(row.keys.count) }
+        let width = widths.max() ?? 0
         for b in table.global {
             print(("global:" + b.trigger.configString).padding(toLength: width, withPad: " ", startingAt: 0)
                   + " = " + b.action.configString)
