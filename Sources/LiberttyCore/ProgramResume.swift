@@ -297,9 +297,13 @@ public enum ProgramResume {
         #else
         let fd = open("/dev/urandom", O_RDONLY | O_CLOEXEC)
         if fd >= 0 {
+            // `bytes.count` read outside the borrow: inside it, the array is
+            // exclusively borrowed and reading it again is a violation the
+            // Linux compiler rejects.
+            let size = bytes.count
             var filled = 0
-            while filled < bytes.count {
-                let n = bytes.withUnsafeMutableBytes { read(fd, $0.baseAddress! + filled, bytes.count - filled) }
+            while filled < size {
+                let n = bytes.withUnsafeMutableBytes { read(fd, $0.baseAddress! + filled, size - filled) }
                 if n <= 0 { break }
                 filled += n
             }
