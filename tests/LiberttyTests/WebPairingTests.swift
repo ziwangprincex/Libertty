@@ -158,7 +158,7 @@ struct WebPairingTests {
         return (answer["code"] ?? "", answer["url"] ?? "")
     }
 
-    private func token(of reply: Reply) -> String? {
+    private func issuedToken(of reply: Reply) -> String? {
         guard reply.status == 200, reply.json["ok"] as? Bool == true else { return nil }
         return reply.json["token"] as? String
     }
@@ -183,7 +183,7 @@ struct WebPairingTests {
 
         // The right one is exchanged for a token of the device's own.
         let right = await submit(server, code, name: "Typed on the page")
-        let token = try #require(token(of: right))
+        let token = try #require(issuedToken(of: right))
         #expect(token != server.web.token && token.count == 43)
         // The device got the name the code was issued with; the page's own
         // name is for when there is none.
@@ -214,9 +214,9 @@ struct WebPairingTests {
         let server = try await start()
         defer { stop(server) }
         let (code, _) = issue(server)
-        #expect(token(of: await submit(server, code)) != nil)
+        #expect(issuedToken(of: await submit(server, code)) != nil)
         let again = await submit(server, code)
-        #expect(again.status == 403 && token(of: again) == nil)
+        #expect(again.status == 403 && issuedToken(of: again) == nil)
         #expect(server.web.devices.all.count == 1)
     }
 
@@ -228,7 +228,7 @@ struct WebPairingTests {
         // Expired codes are dropped when one is issued or tried: the try below finds it gone.
         try? await Task.sleep(for: .milliseconds(400))
         let late = await submit(server, code)
-        #expect(late.status == 403 && token(of: late) == nil)
+        #expect(late.status == 403 && issuedToken(of: late) == nil)
         #expect(server.web.pairingCodes.isEmpty)
         #expect(server.web.devices.all.isEmpty)
 
@@ -247,7 +247,7 @@ struct WebPairingTests {
         // Fewer than the limiter's ten a minute, so it wasn't the limiter that refused it.
         #expect(server.web.recentFailures == 5 && !server.web.throttled)
         // Even the right code, now; and that counts as a wrong secret too.
-        #expect(token(of: await submit(server, code)) == nil)
+        #expect(issuedToken(of: await submit(server, code)) == nil)
         #expect(server.web.devices.all.isEmpty)
         #expect(server.web.recentFailures == 6 && !server.web.throttled)
     }
@@ -257,7 +257,7 @@ struct WebPairingTests {
         defer { stop(server) }
         let (code, _) = issue(server)
         let spaced = code.lowercased().map { String($0) }.joined(separator: " ")
-        #expect(token(of: await submit(server, spaced, name: "Tablet")) != nil)
+        #expect(issuedToken(of: await submit(server, spaced, name: "Tablet")) != nil)
         #expect(server.web.devices.all.first?.name == "Tablet")
     }
 
@@ -284,7 +284,7 @@ struct WebPairingTests {
         defer { stop(server) }
         let (code, _) = issue(server)
         let guess = await submit(server, code, headers: ["Origin": "https://evil.example"])
-        #expect(guess.status == 403 && token(of: guess) == nil)
+        #expect(guess.status == 403 && issuedToken(of: guess) == nil)
         #expect(server.web.recentFailures == 1)
         #expect(server.web.pairingCodes.count == 1)
 
@@ -302,7 +302,7 @@ struct WebPairingTests {
         let server = try await start()
         defer { stop(server) }
         let (code, _) = issue(server, name: "Phone")
-        let token = try #require(token(of: await submit(server, code)))
+        let token = try #require(issuedToken(of: await submit(server, code)))
         let device = try #require(server.web.devices.all.first)
         let (task, inbox) = open(server, token)
         defer { task.cancel() }
@@ -337,11 +337,11 @@ struct WebPairingTests {
         #expect(await wait(5) { inbox.has("hello") })
         #expect(inbox.all.contains { ($0["panes"] as? [[String: Any]])?.first?["id"] as? String == "p1" })
         // The master token is not a pairing code.
-        #expect(token(of: await submit(server, server.web.token)) == nil)
+        #expect(issuedToken(of: await submit(server, server.web.token)) == nil)
         #expect(server.web.devices.all.isEmpty)
         // Nor is one device's token another device's.
         let (code, _) = issue(server)
-        let token = try #require(token(of: await submit(server, code)))
+        let token = try #require(issuedToken(of: await submit(server, code)))
         #expect(!server.web.accepts(token + "x") && server.web.identify(token) == .device(server.web.devices.all[0].id))
         #expect(server.web.identify(server.web.token) == .master)
     }
@@ -351,7 +351,7 @@ struct WebPairingTests {
             let server = try await start(input: input)
             defer { stop(server) }
             let (code, _) = issue(server)
-            let token = try #require(token(of: await submit(server, code)))
+            let token = try #require(issuedToken(of: await submit(server, code)))
             let (task, inbox) = open(server, token)
             defer { task.cancel() }
             #expect(await wait(5) { inbox.has("hello") })
@@ -377,7 +377,7 @@ struct WebPairingTests {
         #expect(listed["result"] == "ok" && listed["devices"] == "[]")
         for name in ["Phone", "Tablet"] {
             let (code, _) = issue(server, name: name)
-            #expect(token(of: await submit(server, code)) != nil)
+            #expect(issuedToken(of: await submit(server, code)) != nil)
         }
         let ids = server.web.devices.all.map(\.id)
         #expect(ids.count == 2)
