@@ -47,7 +47,7 @@ enum CLISpec {
 
     static let states = ["idle", "working", "blocked", "waiting", "done", "error", "failed"]
     static let eventKinds = ["session-started", "session-ended", "command-started", "command-finished", "prompt", "title",
-                             "directory", "label", "input-mode", "bell", "status", "ports"]
+                             "directory", "label", "input-mode", "bell", "status", "ports", "program", "progress"]
     static let browserOps = ["list", "open", "go", "back", "forward", "reload", "url", "title", "text", "html", "snapshot",
                              "eval", "click", "hover", "check", "uncheck", "type", "press", "select", "scroll", "wait",
                              "cookies", "screenshot"]
@@ -115,11 +115,13 @@ enum CLISpec {
                 arguments: [.session], hostable: true),
         Command(name: "+new-session", summary: "a session without a window",
                 flags: [Flag("--cwd", .directory, "start there"), Flag("--worktree", .text, "in a git worktree on this new branch"),
-                        Flag("--base", .text, "the worktree's branch starts here"), Flag("-e", .command, "run a command")],
+                        Flag("--base", .text, "the worktree's branch starts here"), Flag("--label", .text, "name it"),
+                        Flag("--env", .text, "NAME=VALUE, or a NAME to copy", repeatable: true), Flag("-e", .command, "run a command")],
                 hostable: true),
         Command(name: "+capture", summary: "print a session's screen",
                 flags: [Flag("--scrollback", nil, "and its history"), Flag("--ansi", nil, "with colors as escapes"),
-                        Flag("--html", nil, "as a web page")],
+                        Flag("--html", nil, "as a web page"), Flag("--no-unwrap", nil, "keep wrapped rows apart"),
+                        Flag("--no-trim", nil, "keep the spaces at each row's end")],
                 arguments: [.session], hostable: true),
         Command(name: "+send", summary: "type into a session (\\n for Return)",
                 flags: [Flag("--enter", nil, "then press Return")], arguments: [.session, .text], repeats: true, hostable: true),
@@ -149,7 +151,9 @@ enum CLISpec {
         Command(name: "+split", summary: "a new pane beside a session's",
                 flags: directions + [Flag("--ratio", .number, "the new pane's share, percent"), Flag("--cwd", .directory, "start there"),
                                      Flag("--no-focus", nil, "keep the keyboard where it is"),
-                                     Flag("--keep-open", nil, "keep it when its program ends"), Flag("-e", .command, "run a command")],
+                                     Flag("--keep-open", nil, "keep it when its program ends"),
+                                     Flag("--label", .text, "name it"),
+                                     Flag("--env", .text, "NAME=VALUE, or a NAME to copy", repeatable: true), Flag("-e", .command, "run a command")],
                 arguments: [.session], hostable: true),
         Command(name: "+move-pane", summary: "move a session's pane",
                 flags: directions + [Flag("--new-tab"), Flag("--tab", .number, "tab N of its window"), Flag("--new-window"),

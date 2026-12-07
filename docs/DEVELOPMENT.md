@@ -11,6 +11,7 @@ release goes out. The README covers building and using it.
 | `Sources/LiberttyApp/Probes/` | The UI probe, benches, traces, snapshots and every `--…-probe`: compiled only with `LIBERTTY_PROBES` (debug builds), one probe a file. |
 | `Sources/Libertty/` | The executable: `Launch.run()`. |
 | `Sources/LiberttyCore/`, `Sources/liberttyd/` | What the app and the daemon share; the daemon. |
+| `Sources/CLua/` | Lua 5.4.9, unmodified (MIT), built as a library for `libertty +do`; `libertty_lua.c` is the one shim it needs (registry and upvalue constants, and a header the Swift code can use). Linked into the app only, not the daemon. |
 | `tests/LiberttyTests/` | Unit tests (swift-testing). |
 | `tests/` | The headless suite (`run.sh`), its fixtures, and the checks run by hand. |
 | `Sources/KubaiIcons/`, `Resources/kubai-icons/` | The interface's icons: [Kubai Icons](https://icons.kubai.design/) in its line style (MIT), vendored; `Design/LineIcons.swift` maps every icon the app names to one of them. The app's own full-colour feature icons used to be here (`assets/icons/`); they are gone, the line icons replaced them. The app icon is the pixel sprite in `assets/icon/build-app-icon.mjs` (`node assets/icon/build-app-icon.mjs [--preview FILE]` writes its icns, PNGs, SVG and favicon). |

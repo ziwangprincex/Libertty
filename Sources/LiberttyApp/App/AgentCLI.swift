@@ -648,15 +648,18 @@ enum AgentCLI {
         ## Other sessions
 
         - `libertty +list-sessions [--json]` — every session: ID, program, size, folder, name.
-        - `libertty +split [--down] [--ratio PERCENT] [--no-focus] -e COMMAND` — a pane beside this one
-          running COMMAND (a dev server, a watcher, tests), with PERCENT of the space; prints its session
-          ID. `--no-focus` leaves the keyboard here. Without -e it's a shell.
-        - `libertty +new-session [--cwd DIR] [--worktree BRANCH [--base REF]] -e COMMAND` — start COMMAND in
-          a session of its own, in no window; prints its ID. It shows as a tab the next time Libertty opens
-          windows. `--worktree`: in a git worktree of its own on a new branch, so two agents don't trip over
-          each other's changes; `+kill-session ID --remove-worktree` ends it and removes the worktree.
+        - `libertty +split [--down] [--ratio PERCENT] [--no-focus] [--label NAME] [--env NAME=VALUE]... -e COMMAND`
+          — a pane beside this one running COMMAND (a dev server, a watcher, tests), with PERCENT of the
+          space; prints its session ID. `--no-focus` leaves the keyboard here. `--env` sets a variable for
+          it (a bare NAME copies this shell's). Without -e it's a shell.
+        - `libertty +new-session [--cwd DIR] [--worktree BRANCH [--base REF]] [--label NAME] [--env NAME=VALUE]... -e COMMAND`
+          — start COMMAND in a session of its own, in no window; prints its ID. It shows as a tab the next
+          time Libertty opens windows. `--worktree`: in a git worktree of its own on a new branch, so two
+          agents don't trip over each other's changes; `+kill-session ID --remove-worktree` ends it and
+          removes the worktree.
         - `libertty +move-pane ID --new-tab | --tab N | --new-window` — move a pane elsewhere.
         - `libertty +capture ID [--scrollback]` — print its screen (with --scrollback, its history too).
+          `--no-unwrap` keeps a wrapped row as its own line, `--no-trim` its trailing spaces.
         - `libertty +send ID TEXT` — type TEXT into it; `\\n` is Return.
         - `libertty +send-key ID KEY...` — press keys in it: `ctrl+c` (stop a server you started), `enter`,
           `escape`, `up`, `shift+tab`… encoded as its program wants them.

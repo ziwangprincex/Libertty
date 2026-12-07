@@ -182,6 +182,23 @@ $L +send $ID --enter 'echo SENT-$((40+2))'
 $L +wait $ID --until prompt --timeout 5
 $L +capture $ID | grep -q "^SENT-42" && ok "+send --enter" || bad "+send --enter: $($L +capture $ID | tail -3)"
 
+# +new-session --env and --label: what it starts sees the variable, and the
+# session goes by the name asked (its tab, and +list-sessions).
+ENVID=$($L +new-session --cwd /tmp --label task-env --env MARK=env-42 -e 'echo GOT-$MARK; sleep 30')
+sleep 1
+$L +capture $ENVID | grep -q 'GOT-env-42' && ok "+new-session --env: the program sees it" \
+  || bad "+new-session --env: $($L +capture $ENVID | tail -3)"
+$L +list-sessions | grep -q 'task-env' && ok "+new-session --label: it's named" || bad "+new-session --label: $($L +list-sessions | grep $ENVID)"
+$L +kill-session $ENVID
+# A bare NAME copies this shell's, and one it doesn't have is a usage error.
+ENV2=$(MARK=from-shell $L +new-session --cwd /tmp --env MARK -e 'echo COPY-$MARK; sleep 30')
+sleep 1
+$L +capture $ENV2 | grep -q 'COPY-from-shell' && ok "+new-session --env NAME: copied from this shell" \
+  || bad "+new-session --env copy: $($L +capture $ENV2 | tail -3)"
+$L +kill-session $ENV2
+$L +new-session --cwd /tmp --env NOPE_NOT_SET_ANYWHERE -e true > /dev/null 2>&1; r=$?
+(( r == 2 )) && ok "+new-session --env NAME it doesn't have: 2" || bad "+new-session --env missing: $r"
+
 # remote-control = false: reading yes, driving no, and it stays false.
 mkdir -p $T/config/libertty
 echo "remote-control = false" > $T/config/libertty/config

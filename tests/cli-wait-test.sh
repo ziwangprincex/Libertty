@@ -58,6 +58,25 @@ grep -q '<!doctype html>' $T/page.html && grep -q 'var(--vt-palette-1)' $T/page.
   && ok "capture --html is a page with its colors" || bad "capture --html"
 $L +capture $ID --html --ansi > /dev/null 2>&1; [[ $? == 2 ]] && ok "--html and --ansi together: refused" || bad "both formats"
 
+# A line wider than the pane wraps onto rows; capture joins them unless
+# --no-unwrap, and drops each row's trailing spaces unless --no-trim.
+$L +send $ID 'printf "%0300d\n" 7; printf "PAD   \n"\n'
+$L +wait $ID --until prompt --timeout 10
+$L +capture $ID > $T/joined
+$L +capture $ID --no-unwrap > $T/rows
+$L +capture $ID --no-trim > $T/untrimmed
+# awk, not grep -E: BSD grep caps a repetition at 255. The line is 299
+# zeros and a 7.
+awk '/^0{200,}7$/ { n++ } END { exit !(n == 1) }' $T/joined \
+  && ok "capture: a wrapped line comes out whole" || bad "capture unwrap: $(head -3 $T/joined)"
+# Its rows: 300 digits at 100 a row, three of them, none joined (the last
+# row ends in the 7 the format put there).
+awk '/^0+7?$/ { n++; if (length($0) != 100) bad = 1 } END { exit !(n == 3 && !bad) }' $T/rows \
+  && ok "capture --no-unwrap: the screen's rows" || bad "capture --no-unwrap: $(awk '/^0+7?$/ { print length($0) }' $T/rows | tr '\n' ' ')"
+grep -q '^PAD   $' $T/untrimmed && ! grep -q '^PAD   $' $T/joined \
+  && ok "capture --no-trim: the spaces at its end" || bad "capture --no-trim"
+$L +capture $ID --bogus > /dev/null 2>&1; [[ $? == 2 ]] && ok "capture: an unknown option, 2" || bad "capture unknown option"
+
 # A program's report (OSC 7501): +events --for picks the state, --once the first.
 ( $L +events $ID --for waiting --once --timeout 10 > $T/once; echo $? >> $T/once ) &
 sleep 0.5
@@ -70,6 +89,24 @@ grep -q '"state":"blocked"' $T/once && ! grep -q '"state":"working"' $T/once && 
 $L +events --once --timeout 1 > /dev/null 2>&1; [[ $? == 124 ]] && ok "+events --timeout: 124" || bad "events timeout"
 # +prompt: typed, Return, its screen once quiet.
 $L +prompt $ID 'echo ANSWER-$((6*7))' --quiet 600 -n 12 | grep -q 'ANSWER-42' && ok "+prompt prints the answer" || bad "+prompt"
+
+# OSC 9;4 progress (a build's percent) is an event of its own: what it said,
+# then the empty code once it takes the progress away.
+( $L +events $ID --filter progress --timeout 6 > $T/progress ) &
+P1=$!
+sleep 0.5
+$L +send $ID "printf '\\033]9;4;1;45\\a'\\n"
+$L +send $ID "printf '\\033]9;4;0;\\a'\\n"
+sleep 1
+kill -INT $P1 2>/dev/null; wait $P1 2>/dev/null
+grep -q '"event":"progress"' $T/progress && grep -q '"code":"4;1;45"' $T/progress \
+  && ok "event progress: OSC 9;4" || bad "progress event: $(cat $T/progress)"
+$L +events --filter progress --once --timeout 5 > $T/progress-once &
+P2=$!
+sleep 0.5
+$L +send $ID "printf '\\033]9;4;3\\a'\\n"
+wait $P2
+grep -q '"code":"4;3"' $T/progress-once && ok "event progress: an indeterminate state" || bad "progress 4;3: $(cat $T/progress-once)"
 
 # An agent's screen, with no window: liberttyd itself tells what it shows
 # (AgentWatch). A stand-in "codex" (tests/fixtures/fake-codex.c) shows a

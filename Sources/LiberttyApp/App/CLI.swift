@@ -220,12 +220,15 @@ enum CLI {
           libertty +list-panes           every pane of the running Libertty: session, text size and font, cell, scale, grid
           libertty +ports [ID] [--json]     the TCP ports a session's programs listen on (a dev server's),
                                          with the program's name: liberttyd looks, on a host too
-          libertty +new-session [--cwd DIR] [--worktree BRANCH [--base REF]] [-e COMMAND...]
+          libertty +new-session [--cwd DIR] [--worktree BRANCH [--base REF]] [--label NAME] [--env NAME=VALUE]... [-e COMMAND...]
                                          start one without a window (Libertty shows it at its next launch);
-                                         --worktree: in a git worktree of its own, on a new branch
-          libertty +capture ID [--scrollback] [--ansi | --html]
+                                         --worktree: in a git worktree of its own, on a new branch;
+                                         --env NAME with no value copies it from this shell
+          libertty +capture ID [--scrollback] [--ansi | --html] [--no-unwrap] [--no-trim]
                                          print a session's screen (and history): text, with its colors
-                                         as terminal escapes (--ansi), or as a web page (--html)
+                                         as terminal escapes (--ansi), or as a web page (--html);
+                                         a line it wrapped stays one line unless --no-unwrap, and its
+                                         end has no spaces unless --no-trim
           libertty +send ID TEXT... [--enter]
                                          type TEXT into a session (\\n for Return); --enter: then press Return
           libertty +send-key ID KEY...      press keys in it, encoded as its program wants: ctrl+c, enter, shift+tab, up
@@ -240,7 +243,8 @@ enum CLI {
                                          what happens in the sessions (or session ID), a JSON object a line,
                                          until ^C: session-started, session-ended, command-started,
                                          command-finished, prompt, title, directory, label, input-mode, bell,
-                                         status (OSC 7501: --for working,waiting,done,error); --once: the first
+                                         program, ports, progress, status (OSC 7501: --for working,waiting,done,error);
+                                         --once: the first
           libertty +prompt ID TEXT... [--quiet MS] [--timeout SECONDS] [-n LINES]
                                          ask another agent: type TEXT and Return, wait until its screen has been
                                          quiet MS ms (3000), print its last LINES lines (40)
@@ -675,6 +679,9 @@ enum CLI {
         let usage = "usage: libertty +split [ID] [--right|--left|--down|--up] [--ratio PERCENT] [--cwd DIR] [--no-focus] [--keep-open] [-e COMMAND...]"
         var beside = ProcessInfo.processInfo.environment["LIBERTTY_SESSION"].flatMap { $0.isEmpty ? nil : $0 }
         var direction = "right", ratio = 50, cwd = "", command = "", focus = true, keepOpen = false
+        var label = ""
+        // `--env NAME=VALUE`, or `--env NAME` for what this shell has.
+        var environment: [String: String] = [:]
         var i = 0
         while i < args.count {
             let a = args[i]
@@ -682,6 +689,27 @@ enum CLI {
             case "--right", "--left", "--down", "--up": direction = String(a.dropFirst(2))
             case "--no-focus": focus = false
             case "--keep-open": keepOpen = true
+            case "--label":
+                guard i + 1 < args.count else { fail(usage); return 2 }
+                label = args[i + 1]
+                i += 1
+            case "--env":
+                guard i + 1 < args.count else { fail(usage); return 2 }
+                let pair = args[i + 1]
+                let parts = pair.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
+                guard let name = parts.first, !name.isEmpty, name.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "_" }) else {
+                    fail("--env takes NAME=VALUE, or a NAME this shell has: \(pair)")
+                    return 2
+                }
+                if parts.count == 2 {
+                    environment[String(name)] = String(parts[1])
+                } else if let value = ProcessInfo.processInfo.environment[String(name)] {
+                    environment[String(name)] = value
+                } else {
+                    fail("\(pair) isn't set in this shell; give --env \(pair)=VALUE")
+                    return 2
+                }
+                i += 1
             case "--ratio":
                 guard i + 1 < args.count, let n = Int(args[i + 1].trimmingCharacters(in: CharacterSet(charactersIn: "%"))),
                       (10...90).contains(n) else { fail("--ratio is the new pane's share, 10 to 90 (percent)"); return 2 }
@@ -714,9 +742,16 @@ enum CLI {
         }
         guard let beside else { fail(usage + " (outside a Libertty session, give the ID of the pane to split)"); return 2 }
         guard liberttyRunning else { fail("Libertty isn't running"); return ExitCode.unreachable }
+        // Worn by the pane as it starts, so the program it starts sees them.
+        var env = ""
+        if !environment.isEmpty,
+           let data = try? JSONSerialization.data(withJSONObject: environment, options: [.sortedKeys]) {
+            env = String(decoding: data, as: UTF8.self)
+        }
         let answer = RemoteControl.request(["kind": "split", "beside": beside, "direction": direction,
                                             "share": String(Double(ratio) / 100), "cwd": cwd, "command": command,
-                                            "focus": focus ? "1" : "0", "keepOpen": keepOpen ? "1" : "0"], timeout: 10)
+                                            "focus": focus ? "1" : "0", "keepOpen": keepOpen ? "1" : "0",
+                                            "label": label, "env": env], timeout: 10)
         switch answer?["result"] {
         case "made":
             let id = answer?["session"] ?? ""
@@ -1022,12 +1057,35 @@ enum CLI {
         var directory = FileManager.default.currentDirectoryPath
         var command: String?
         var worktree: String?, base: String?
+        var label = ""
+        var environment: [String: String] = [:]
         var i = 0
         while i < args.count {
             switch args[i] {
             case "--cwd":
                 guard i + 1 < args.count else { fail("--cwd needs a directory"); return 2 }
                 directory = URL(fileURLWithPath: (args[i + 1] as NSString).expandingTildeInPath).standardizedFileURL.path
+                i += 2
+            case "--label":
+                guard i + 1 < args.count else { fail("--label needs a name"); return 2 }
+                label = args[i + 1]
+                i += 2
+            case "--env":
+                guard i + 1 < args.count else { fail("--env needs NAME=VALUE"); return 2 }
+                let pair = args[i + 1]
+                let parts = pair.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
+                guard let name = parts.first, !name.isEmpty, name.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "_" }) else {
+                    fail("--env takes NAME=VALUE, or a NAME this shell has: \(pair)")
+                    return 2
+                }
+                if parts.count == 2 {
+                    environment[String(name)] = String(parts[1])
+                } else if let value = ProcessInfo.processInfo.environment[String(name)] {
+                    environment[String(name)] = value
+                } else {
+                    fail("\(pair) isn't set in this shell; give --env \(pair)=VALUE")
+                    return 2
+                }
                 i += 2
             case "--worktree", "--base":
                 guard i + 1 < args.count, !args[i + 1].hasPrefix("-") else { fail("\(args[i]) needs a branch"); return 2 }
@@ -1060,7 +1118,8 @@ enum CLI {
             do { try host.prepare() } catch { fail("\(host.destination): \(error.localizedDescription)"); return ExitCode.unreachable }
             // There, the directory is the host's (its home unless --cwd).
             let cwd = args.contains("--cwd") ? directory : nil
-            guard let r = host.createRequest(id: id, command: command, workingDirectory: cwd, size: size, config: config) else { return 1 }
+            guard var r = host.createRequest(id: id, command: command, workingDirectory: cwd, size: size, config: config) else { return 1 }
+            for (key, value) in environment { r.environment[key] = value }
             request = r
         } else {
             guard let exe = Persistence.daemonExecutable,
@@ -1068,15 +1127,20 @@ enum CLI {
                 fail("can't start liberttyd")
                 return ExitCode.unreachable
             }
-            var (executable, arguments, environment) = TerminalSession.launchSpec(command: command)
-            environment["LIBERTTY_SESSION"] = id
-            request = CreateRequest(id: id, executable: executable, arguments: arguments, environment: environment,
+            var (executable, arguments, spec) = TerminalSession.launchSpec(command: command)
+            // What was given rides on top of Libertty's own, but the id is liberttyd's to make.
+            for (key, value) in environment where key != "LIBERTTY_SESSION" { spec[key] = value }
+            spec["LIBERTTY_SESSION"] = id
+            request = CreateRequest(id: id, executable: executable, arguments: arguments, environment: spec,
                                     workingDirectory: directory, size: size, scrollback: config.scrollbackLimit)
         }
         do {
             // Created attached to this connection; it detaches as we exit.
             let remote = try RemotePTY.create(request, address: daemon, queue: DispatchQueue(label: "libertty.cli"))
             remote.detach()
+            if !label.isEmpty {
+                _ = DaemonClient.request(.rename, json: ["id": id, "label": label], needing: "label", address: daemon)
+            }
             print(id)
             return 0
         } catch {
@@ -1086,12 +1150,36 @@ enum CLI {
     }
 
     private static func capture(_ args: [String]) -> Int32 {
-        let usage = "+capture ID [--scrollback] [--ansi | --html]"
-        guard let id = sessionArgument(args, usage: usage) else { return 2 }
-        let format: Snapshots.TextFormat = args.contains("--html") ? .html : args.contains("--ansi") ? .ansi : .plain
-        guard !(args.contains("--html") && args.contains("--ansi")) else { fail("usage: libertty \(usage)"); return 2 }
-        let frame = DaemonClient.request(.capture, json: ["id": id, "scrollback": args.contains("--scrollback"),
-                                                          "format": format.rawValue], address: daemon)
+        let usage = "+capture ID [--scrollback] [--ansi | --html] [--no-unwrap] [--no-trim]"
+        var id: String?, scrollback = false, format = Snapshots.TextFormat.plain
+        var askedFormat = false
+        // As capture has always drawn them: a wrapped line is one line, and
+        // its end has no spaces. `--no-*` asks for the screen's own rows.
+        var unwrap = true, trim = true
+        for a in args {
+            switch a {
+            case "--scrollback": scrollback = true
+            case "--ansi", "--html":
+                // One format or the other: asking for both is a mistake, not the last one winning.
+                guard !askedFormat else { fail("usage: libertty \(usage)"); return 2 }
+                askedFormat = true
+                format = a == "--html" ? .html : .ansi
+            case "--wrap", "--unwrap": unwrap = true
+            case "--no-wrap", "--no-unwrap": unwrap = false
+            case "--trim": trim = true
+            case "--no-trim": trim = false
+            default:
+                guard !a.hasPrefix("-"), id == nil else { fail("usage: libertty \(usage)"); return 2 }
+                id = a
+            }
+        }
+        guard let id = id ?? ProcessInfo.processInfo.environment["LIBERTTY_SESSION"] else {
+            fail("usage: libertty \(usage)")
+            return 2
+        }
+        let frame = DaemonClient.request(.capture, json: ["id": id, "scrollback": scrollback,
+                                                          "format": format.rawValue,
+                                                          "unwrap": unwrap, "trim": trim], address: daemon)
         let answered = status(frame)
         guard answered == ExitCode.ok, let text = frame?.json["text"] as? String else { return answered == 0 ? 1 : answered }
         // An older liberttyd knows plain text only (and says nothing of a format).

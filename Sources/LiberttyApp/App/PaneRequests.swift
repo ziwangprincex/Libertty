@@ -1,4 +1,5 @@
 import AppKit
+import LiberttyCore
 
 /// What `libertty +split` and `+move-pane` ask of the running Libertty, by
 /// the session ID of the pane to act on: whichever window shows it does it.
@@ -83,16 +84,29 @@ enum PaneRequests {
         let direction = SplitContainerView.Direction(cliName: info["direction"] ?? "right") ?? .right
         let share = info["share"].flatMap(Double.init).map { CGFloat(min(0.9, max(0.1, $0))) } ?? 0.5
         let focus = info["focus"] != "0"
+        // The pane's own, JSON: `+split --env A=1 --env B=2`.
+        let environment: [String: String] = if let json = info["env"], !json.isEmpty,
+                                               let object = try? JSONSerialization.jsonObject(with: Data(json.utf8)) {
+            object as? [String: String] ?? [:]
+        } else {
+            [:]
+        }
         let made: TerminalView?
         do {
             made = try controller.makeSplit(beside: pane, toward: direction, share: share,
                                             command: info["command"].flatMap { $0.isEmpty ? nil : $0 },
                                             workingDirectory: info["cwd"].flatMap { $0.isEmpty ? nil : $0 }, focus: focus,
-                                            keepOpen: info["keepOpen"] == "1")
+                                            keepOpen: info["keepOpen"] == "1", environment: environment)
         } catch {
             return RemoteControl.answer(info, ["result": "error", "message": error.localizedDescription])
         }
         guard let new = made else { return RemoteControl.answer(info, ["result": "no-pane"]) }
+        // Named after it started: liberttyd keeps the name, and the pane hears it there —
+        // the host's liberttyd when the pane is on a host.
+        if let label = info["label"], !label.isEmpty, let id = new.session.persistentID {
+            _ = DaemonClient.request(.rename, json: ["id": id, "label": label], needing: "label",
+                                     address: new.session.host?.address ?? .local)
+        }
         if focus {
             // The Quick Terminal comes down its own way (off screen, it would take keys unseen).
             if controller.isQuick { QuickTerminal.shared.show() } else { controller.window?.makeKeyAndOrderFront(nil) }

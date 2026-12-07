@@ -461,17 +461,17 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate, Term
     /// `keepDirectory`: `workingDirectory` is where the pane was (Restart
     /// Shell in Pane), kept whatever `working-directory` says for new panes.
     func startSession(of pane: TerminalView, command: String?, workingDirectory: String?,
-                              keepDirectory: Bool = false) throws {
+                              keepDirectory: Bool = false, environment: [String: String] = [:]) throws {
         let command = command ?? (config.command.isEmpty ? nil : config.command)
         if let host {
             // A directory there (inherited from the focused pane), or its home.
-            pane.session.start(on: host, workingDirectory: workingDirectory, command: command)
+            pane.session.start(on: host, workingDirectory: workingDirectory, command: command, environment: environment)
             pane.updateLinkBanner()
             return
         }
         let directory = keepDirectory ? workingDirectory : nil
         try pane.session.start(workingDirectory: directory ?? Self.directory(config.workingDirectory, inherited: workingDirectory),
-                               command: command)
+                               command: command, environment: environment)
     }
 
     /// `working-directory`: `inherit` uses the given directory (the focused

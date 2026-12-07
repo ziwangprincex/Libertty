@@ -493,8 +493,12 @@ public final class DaemonServer {
                 guard let id = json["id"] as? String, let s = session(id) else { fail("no such session"); continue }
                 // `format` is newer than capture: an older app asks for plain text by leaving it out.
                 let format = (json["format"] as? String).flatMap(Snapshots.TextFormat.init) ?? .plain
+                // Both default to what capture has always done; an older app asks neither.
+                let unwrap = json["unwrap"] as? Bool ?? true
+                let trim = json["trim"] as? Bool ?? true
                 let sent = connection.send(.result, json: ["ok": true, "format": format.rawValue,
-                                                           "text": s.capture(scrollback: json["scrollback"] as? Bool ?? false, format: format)])
+                                                           "text": s.capture(scrollback: json["scrollback"] as? Bool ?? false,
+                                                                             format: format, unwrap: unwrap, trim: trim)])
                 if !sent { fail("the capture is too big to send") }
             case .sendKey:
                 let json = frame.json
@@ -1172,7 +1176,10 @@ final class DaemonSession {
         DaemonEvents.shared.publish("program", session: id, ["name": program?.name ?? "", "agent": program?.agent ?? ""])
     }
 
-    fileprivate func progressReported(_ code: String) { progressCode = code }
+    fileprivate func progressReported(_ code: String) {
+        progressChanged(code)
+        progressCode = code
+    }
 
     // MARK: The ports its programs listen on (PortWatch)
 
@@ -1244,6 +1251,14 @@ final class DaemonSession {
         pendingEvents.append(("status", fields))
         agentWatch?.programReported(record: fields["record"] as? String ?? "", app: fields["app"] as? String ?? "",
                                     state: fields["state"] as? String ?? "")
+    }
+
+    /// OSC 9;4 said something new (called from vt_write, the session's lock
+    /// held): `code` is "4;STATE[;PERCENT]", "" once the program takes its
+    /// progress away. Windows read it with the screen; `+events` hears it.
+    fileprivate func progressChanged(_ code: String) {
+        guard code != progressCode else { return }
+        pendingEvents.append(("progress", ["code": code]))
     }
 
     /// Under `lock`: drop the windows whose outboxes hung up.
@@ -1792,10 +1807,11 @@ final class DaemonSession {
         DaemonEvents.shared.publish("label", session: id, ["label": clean])
     }
 
-    func capture(scrollback: Bool, format: Snapshots.TextFormat = .plain) -> String {
+    func capture(scrollback: Bool, format: Snapshots.TextFormat = .plain,
+                 unwrap: Bool = true, trim: Bool = true) -> String {
         lock.lock()
         defer { lock.unlock() }
-        return Snapshots.text(terminal, scrollback: scrollback, format: format)
+        return Snapshots.text(terminal, scrollback: scrollback, format: format, unwrap: unwrap, trim: trim)
     }
 
     // MARK: Takeover
@@ -2067,8 +2083,11 @@ public enum Snapshots {
         case plain, ansi, html
     }
 
-    /// The screen (and optionally the scrollback) as text in `format`, wrapped lines joined.
-    public static func text(_ terminal: GhosttyTerminal, scrollback: Bool, format: TextFormat, unwrap: Bool = true) -> String {
+    /// The screen (and optionally the scrollback) as text in `format`; `unwrap`
+    /// joins the lines a row's width wrapped, `trim` drops each line's trailing
+    /// spaces (blank lines at the end go either way).
+    public static func text(_ terminal: GhosttyTerminal, scrollback: Bool, format: TextFormat,
+                            unwrap: Bool = true, trim: Bool = true) -> String {
         let emit = switch format {
         case .plain: GHOSTTY_FORMATTER_FORMAT_PLAIN
         case .ansi: GHOSTTY_FORMATTER_FORMAT_VT
@@ -2081,7 +2100,7 @@ public enum Snapshots {
         if format == .html { extras |= GHOSTTY_FORMATTER_EXTRA_PALETTE }
         var all = GhosttySelection()
         let selection = scrollback && ghostty_terminal_select_all(terminal, &all) == GHOSTTY_SUCCESS ? all : nil
-        guard let data = Self.format(terminal, emit: emit, unwrap: unwrap, trim: true, extras: extras, selection: selection)
+        guard let data = Self.format(terminal, emit: emit, unwrap: unwrap, trim: trim, extras: extras, selection: selection)
         else { return "" }
         return String(decoding: data, as: UTF8.self)
     }

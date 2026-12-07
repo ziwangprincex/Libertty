@@ -42,7 +42,7 @@ extension TerminalWindowController {
     /// The same, the error to the caller (`libertty +split` hears it; no alert waits on anyone).
     func makeSplit(beside pane: TerminalView, toward direction: SplitContainerView.Direction, share: CGFloat = 0.5,
                    command: String? = nil, workingDirectory: String? = nil, focus: Bool = true,
-                   keepOpen: Bool = false) throws -> TerminalView? {
+                   keepOpen: Bool = false, environment: [String: String] = [:]) throws -> TerminalView? {
         guard let tab = tab(containing: pane), let container = tab.container else { return nil }
         do {
             // The new pane buds out from zero size, so give its shell the
@@ -57,7 +57,7 @@ extension TerminalWindowController {
             adopt(new)
             // Its shell first: one that can't start leaves no dead pane behind.
             try startSession(of: new, command: command, workingDirectory: workingDirectory ?? pane.session.workingDirectory,
-                             keepDirectory: workingDirectory != nil)
+                             keepDirectory: workingDirectory != nil, environment: environment)
             container.autobalance = config.splitAutobalance
             container.split(pane, with: new, toward: direction, share: share)
             if focus {

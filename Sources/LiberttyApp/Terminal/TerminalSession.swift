@@ -228,10 +228,11 @@ final class TerminalSession {
 
     /// Start the login shell (or `command`) on `host`. Returns at once: the
     /// session appears when the host answers.
-    func start(on host: RemoteHost, workingDirectory: String?, command: String?) {
+    func start(on host: RemoteHost, workingDirectory: String?, command: String?,
+               environment: [String: String] = [:]) {
         if self.workingDirectory == nil { self.workingDirectory = workingDirectory }
         join(host, id: Persistence.newSessionID(), command: command, workingDirectory: workingDirectory,
-             config: ConfigStore.shared.config)
+             config: ConfigStore.shared.config, environment: environment)
     }
 
     /// Where it is, for a session that never said (a program that reports
@@ -241,7 +242,8 @@ final class TerminalSession {
         if workingDirectory == nil { workingDirectory = path }
     }
 
-    private func join(_ host: RemoteHost, id: String, command: String?, workingDirectory: String?, config: Config) {
+    private func join(_ host: RemoteHost, id: String, command: String?, workingDirectory: String?, config: Config,
+                      environment: [String: String] = [:]) {
         startedAt = nil  // a host's start time isn't this Mac's to measure
         self.host = host
         persistentID = id
@@ -250,7 +252,12 @@ final class TerminalSession {
         // Attaching a new id fails, and then this creates it: one path for
         // new sessions and for sessions a restarted host lost.
         let remote = RemotePTY.reattaching(id: id, address: host.address, fallback: {
-            host.createRequest(id: id, command: command, workingDirectory: workingDirectory, size: size, config: config)
+            guard var request = host.createRequest(id: id, command: command, workingDirectory: workingDirectory,
+                                                   size: size, config: config)
+            else { return nil }
+            // The host's own names stay as they were (`LIBERTTY_SESSION` is the id just made).
+            for (key, value) in environment where key != "LIBERTTY_SESSION" { request.environment[key] = value }
+            return request
         }, queue: io)
         connect(remote)
     }
@@ -339,7 +346,10 @@ final class TerminalSession {
 
     /// Start the user's login shell, or `command` through `/bin/sh -c` when
     /// given: in liberttyd when sessions persist, else on a pty of our own.
-    func start(workingDirectory: String? = nil, command: String? = nil, shellPath: String? = nil) throws {
+    /// `environment` rides on top of Libertty's own (a `--env TZ=UTC`), and
+    /// `inheritEnvironment = false` starts the program without it.
+    func start(workingDirectory: String? = nil, command: String? = nil, shellPath: String? = nil,
+               environment extra: [String: String] = [:], inheritEnvironment: Bool = true) throws {
         // From when it runs (liberttyd answered): its exit comes after this, on the main queue.
         defer { startedAt = CACurrentMediaTime() }
         var (executable, arguments, environment) = Self.launchSpec(command: command, shell: shellPath)
@@ -348,6 +358,10 @@ final class TerminalSession {
         // one) is never passed on; a pane's own comes from liberttyd, which
         // makes a fresh one when `program-resume` is on.
         environment[ProgramResume.tokenVariable] = nil
+        // Given last: an `--env TERM=xterm` is what was asked for.
+        for (key, value) in extra where key != "LIBERTTY_SESSION" && key != ProgramResume.tokenVariable {
+            environment[key] = value
+        }
         if Persistence.enabled {
             let id = Persistence.newSessionID()
             environment["LIBERTTY_SESSION"] = id
@@ -355,6 +369,9 @@ final class TerminalSession {
                                         environment: environment, workingDirectory: startDirectory,
                                         size: size, scrollback: ConfigStore.shared.config.scrollbackLimit)
             request.programResume = ConfigStore.shared.config.programResume ? true : nil
+            // The local path has `environment` whole; a request sends what was
+            // set, laid over what it inherits.
+            if !inheritEnvironment { request.inheritEnvironment = false }
             do {
                 // On the main thread: a liberttyd being replaced is waited for
                 // a moment only, then the session is made in the background

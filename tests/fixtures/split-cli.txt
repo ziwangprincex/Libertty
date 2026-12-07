@@ -28,6 +28,15 @@ type:echo KEPT-$((40 + 2))
 key:enter
 wait:1.0
 expect:KEPT-42
+# --env and --label: what it starts sees the variable, and the session goes by
+# the name (+list-sessions shows it).
+type:E=$(libertty +split --no-focus --env MARK=split-$((6*7)) --label split-env -e 'echo GOT-$MARK; sleep 60'); echo "ENV=$?"
+key:enter
+wait:2.5
+type:echo "GOT=$(libertty +capture "$E" | grep -o 'GOT-split-42' | head -1) NAMED=$(libertty +list-sessions | grep -c split-env)"
+key:enter
+wait:2.0
+expect:GOT=GOT-split-42 NAMED=1
 # It moves to a tab of its own; once alone there, it can't again (nothing
 # comes forward then: typing goes on here).
 type:libertty +move-pane "$N" --new-tab
