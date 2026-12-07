@@ -7,7 +7,9 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    # `next` is where the work lands before it goes to `main` (which is
+    # released): its pushes are tested too, not only the ones on `main`.
+    branches: [main, next]
   pull_request:
   workflow_dispatch:
 
