@@ -44,6 +44,8 @@ let package = Package(
     targets: [
         .systemLibrary(name: "CGhosttyVt", path: "Sources/CGhosttyVt"),
         .target(name: "CPty", path: "Sources/CPty"),
+        // Lua 5.4.9 (Sources/CLua, unmodified; LICENSE beside it), for `libertty +do`.
+        .target(name: "CLua", path: "Sources/CLua", cSettings: [.define("LUA_USE_MACOSX")]),
         // Kubai Icons (icons.kubai.design, MIT): the interface's line-style icons, each with a motion
         // of its own. SwiftUI views, hosted where AppKit draws icons (Design/LineIcons.swift). The
         // line style only, from kubai-icons-swift 0.21.1; see Sources/KubaiIcons/README.md.
@@ -77,7 +79,7 @@ let package = Package(
         // that starts it.
         .target(
             name: "LiberttyApp",
-            dependencies: ["CGhosttyVt", "CPty", "LiberttyCore", "KubaiIcons"],
+            dependencies: ["CGhosttyVt", "CPty", "LiberttyCore", "KubaiIcons", "CLua"],
             path: "Sources/LiberttyApp",
             swiftSettings: vtSwift + probes
         ),

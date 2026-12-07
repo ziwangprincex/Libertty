@@ -914,6 +914,8 @@ expect hosts 'hosts: all passed' zsh $ROOT/tests/hosts-test.sh $LIBERTTY
 expect forward 'forward: all passed' zsh $ROOT/tests/forward-test.sh $LIBERTTY
 # libertty +terminfo: xterm-ghostty's terminfo on a host you ssh to (a stand-in ssh), and the ssh that keeps it.
 expect terminfo 'terminfo: all passed' zsh $ROOT/tests/terminfo-test.sh $LIBERTTY
+# libertty +do: Lua scripts, their calls, events and programs.
+expect lua 'lua: all passed' zsh $ROOT/tests/lua-test.sh $LIBERTTY
 expect send-key 'send-key: all passed' zsh $ROOT/tests/send-key-test.sh $LIBERTTY
 expect import-ghostty 'import-ghostty: all passed' zsh $ROOT/tests/import-ghostty-test.sh $LIBERTTY
 

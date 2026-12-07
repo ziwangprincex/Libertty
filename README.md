@@ -155,6 +155,7 @@ libertty +capture ID [--scrollback] [--ansi | --html]
 libertty +wait ID --until exit|prompt|idle=MS
 libertty +split [ID] [--down] [-e COMMAND]
 libertty +prompt ID 'review src/auth'      # ask another agent; prints its answer
+libertty +do script.lua n=2 --for 10m     # Lua: drive sessions, react to events
 libertty +events --for waiting --once      # until a program waits for you
 libertty +new-session --worktree fix-login -e claude
 libertty +history ; libertty +resume ID   # agents' past conversations

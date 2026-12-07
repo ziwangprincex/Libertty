@@ -76,7 +76,7 @@ cat > $APP/Contents/Info.plist <<PLIST
     <key>LiberttyUpdateFeed</key><string>$FEED</string>
     <key>LiberttyUpdateFeedBeta</key><string>$FEED_BETA</string>
     <key>LiberttyUpdatePublicKey</key><string>$PUBKEY</string>
-    <key>NSHumanReadableCopyright</key><string>Libertty. Terminal core: libghostty-vt (MIT). Font: JetBrains Mono Nerd Font (OFL-1.1). Icons: Kubai Icons (MIT).</string>
+    <key>NSHumanReadableCopyright</key><string>Libertty. Terminal core: libghostty-vt (MIT). Font: JetBrains Mono Nerd Font (OFL-1.1). Icons: Kubai Icons (MIT). Scripting: Lua 5.4 (MIT).</string>
     <key>CFBundleIdentifier</key><string>dev.libertty.terminal</string>
     <key>CFBundleName</key><string>Libertty</string>
     <key>CFBundleDisplayName</key><string>Libertty</string>

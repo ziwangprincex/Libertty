@@ -165,6 +165,10 @@ enum CLISpec {
                         Flag("--lines", .number, "logs: how many lines")],
                 arguments: [.choice(daemonCommands)], hostable: true),
         Command(name: "+clients", summary: "who is connected to liberttyd", flags: [Flag("--json")], hostable: true),
+        Command(name: "+do", summary: "run a Lua script (SCRIPT.lua, -e CODE, - or CODE)",
+                flags: [Flag("--args", .text, "arguments as JSON, @FILE or -"), Flag("--json", nil, "indent what it returns"),
+                        Flag("--for", .text, "give up after this long (10m)")],
+                arguments: [.file, .text], repeats: true, hostable: true),
         // Web Access
         Command(name: "+pair", summary: "a one-time code that pairs a device with Web Access",
                 flags: [Flag("--name", .text, "the device's name"), Flag("--ttl", .number, "seconds the code is good for (120)"),

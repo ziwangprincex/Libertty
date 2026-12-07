@@ -670,6 +670,11 @@ enum AgentCLI {
           command-finished, prompt, title, directory, label, input-mode (echo, canonical), bell, and status
           (what programs report: `--for waiting,error` only those). `--once`: the first, then exit.
         - `libertty +kill-session ID` — end its program. Only end sessions you started.
+        - `libertty +do SCRIPT.lua [KEY=VALUE...] [--json] [--for 10m]` — run a Lua 5.4 script for several
+          steps at once (`-e CODE` or `-` for stdin instead of a file). `KEY=VALUE` are `libertty.args`; in the
+          script `libertty.call("list"|"capture"|"send"|"sendKey"|"kill"|"wait"…, {…})`, `libertty.on(event, fn)`,
+          `libertty.wait(event, filter, timeout)`, `libertty.exec{argv}` and `libertty.after`/`every` drive the
+          sessions. What it returns prints as JSON; an error exits 1, `--for` running out exits 124.
 
         ## Showing the user something
 

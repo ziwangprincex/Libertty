@@ -17,7 +17,7 @@ enum RemoteControlPolicy {
     static let driving: Set<String> = [
         "+action", "+focus", "+new-window", "+new-tab", "+attach", "+connect", "+split", "+move-pane", "+swap-pane",
         "+resize-pane", "+send", "+send-key", "+prompt", "+new-session", "+kill-session", "+resume", "+pick", "+input",
-        "+set", "+unset", "+pair", "+devices",
+        "+set", "+unset", "+pair", "+devices", "+do",
     ]
 
     /// The requests the app still takes (`RemoteControl` kinds): they read,

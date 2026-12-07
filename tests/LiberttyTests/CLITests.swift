@@ -121,7 +121,7 @@ struct CLITests {
         let off = config(false), on = config(true)
         #expect(Config().remoteControl)
         #expect(RemoteControlPolicy.refusal("+split", [], config: on) == nil)
-        for command in ["+split", "+send", "+send-key", "+action", "+focus", "+new-window", "+kill-session", "+prompt", "+resume"] {
+        for command in ["+split", "+send", "+send-key", "+action", "+focus", "+new-window", "+kill-session", "+prompt", "+resume", "+do"] {
             #expect(RemoteControlPolicy.refusal(command, ["x"], config: off) != nil, "\(command)")
         }
         // Reading, and showing something, still work.

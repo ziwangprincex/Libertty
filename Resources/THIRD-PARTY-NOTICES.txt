@@ -30,6 +30,10 @@ https://icons.kubai.design — github.com/kubai087/kubai-icons-swift 0.21.1, the
 (Sources/KubaiIcons, data in kubai-icons/line.json.deflate). MIT License; the licence text
 is in Sources/KubaiIcons/LICENSE.
 
+== Lua 5.4.9 (libertty +do), Copyright (c) 1994-2026 Lua.org, PUC-Rio ==
+https://www.lua.org — sources unmodified in Sources/CLua. MIT License; the licence text
+is in Sources/CLua/LICENSE.
+
 == JetBrains Mono, patched with Nerd Fonts symbols (bundled font) ==
 SIL Open Font License 1.1 (see Fonts/OFL.txt)
 

@@ -86,6 +86,7 @@ enum CLI {
         case "+update": status = update(rest)
         case "+wait": status = waitSession(rest)
         case "+events": status = events(rest)
+        case "+do": status = LuaCLI.run(rest)
         case "+prompt": status = prompt(rest)
         case "+queue": status = QueueCLI.run(rest)
         case "+focus": status = focusSession(rest)
@@ -273,6 +274,13 @@ enum CLI {
           libertty +daemon logs [-f] [--lines N]
                                          its log's last N lines (50); -f: and what follows, until ^C
           libertty +clients [--json]        who is connected to liberttyd: windows, +events, +wait, Macs over ssh
+          libertty +do SCRIPT.lua [KEY=VALUE...] [--args JSON|@FILE|-] [--json] [--for DURATION]
+                                         run a Lua 5.4 script (or -e CODE, or - for stdin); KEY=VALUE are
+                                         libertty.args (n=2, on=true, name=x). In it: libertty.call("list",
+                                         "capture", "send", "wait"…), libertty.on(event, fn), libertty.wait(event,
+                                         filter, timeout), libertty.exec{...}, libertty.after/every, libertty.stop(code).
+                                         What it returns prints as JSON (--json indents); an error exits 1, and --for
+                                         gives up after DURATION (10m, 30s, 1h): 124. --host HOST: that machine's sessions
         Inside Libertty, $LIBERTTY_SESSION is the current pane's ID.
 
         Web Access (Libertty ▸ Web Access…; it has to be on):
@@ -325,7 +333,7 @@ enum CLI {
                                          (before -e: what follows it is the command's own)
 
         With remote-control = false (Settings ▸ Integrations), commands may read but not drive Libertty:
-        +split, +send, +focus, +action, +new-window, +new-session, +kill-session, +set, +daemon stop… are refused.
+        +split, +send, +focus, +action, +new-window, +new-session, +kill-session, +do, +set, +daemon stop… are refused.
 
         Exit status: 0 done, 1 failed, 2 usage, 3 no such session, pane or conversation, 4 liberttyd or
         Libertty unreachable, 5 busy (+pick, +input: the window is asking already), 124 out of time (+wait,

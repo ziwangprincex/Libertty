@@ -1,0 +1,12 @@
+// Lua's headers are vendored unmodified in this directory. SwiftPM's generated
+// module map would take in every header here, and ljumptab.h uses GCC's
+// address-of-label extension, which can't be part of a Clang module: so the
+// module names the three public headers (and Libertty's own small one) and
+// leaves the rest to the .c files that include them.
+module CLua {
+    header "lua.h"
+    header "lualib.h"
+    header "lauxlib.h"
+    header "libertty_lua.h"
+    export *
+}
