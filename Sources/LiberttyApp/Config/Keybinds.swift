@@ -129,10 +129,13 @@ struct Trigger: Hashable {
     }
 
     init?(_ text: String) {
-        // "cmd+plus" and "cmd++": a trailing "+" is the key itself.
+        // "cmd+plus" and "cmd++": a trailing "+" is the key itself; so is a
+        // bare "=" (nothing to split at: a mode's `resize/=`).
         var spec = text.trimmingCharacters(in: .whitespaces)
         var parts: [String]
-        if spec.hasSuffix("++") || spec == "+" {
+        if spec == "=" {
+            parts = ["="]
+        } else if spec.hasSuffix("++") || spec == "+" {
             spec.removeLast()
             parts = spec.split(separator: "+").map(String.init) + ["+"]
         } else {
@@ -154,6 +157,9 @@ struct Trigger: Hashable {
         guard let key = Self.keyName(of: event) else { return nil }
         self.init(key: key, modifiers: event.modifierFlags)
     }
+
+    /// Escape with no modifier: the key that leaves a key mode.
+    static let plainEscape = Trigger(key: KeyName.named("escape")!, modifiers: [])
 
     private static func keyName(of event: NSEvent) -> KeyName? {
         keyName(code: Int(event.keyCode), typedAlone: event.characters(byApplyingModifiers: []))
@@ -256,6 +262,10 @@ enum Action: Equatable {
     /// step), a value set, or the setting back to its default.
     case toggleSetting(String), cycleSetting(String, [String]), resetSetting(String), setSetting(String, String)
     case increaseSetting(String, Double?), decreaseSetting(String, Double?)
+    /// Key modes (Rex's `client.mode.*`): enter the mode `name` (entered
+    /// `once`: it's left after one of its own keys has performed), leave the
+    /// innermost mode, or leave every mode.
+    case enterMode(String, once: Bool), exitMode, exitAllModes
     case ignore, unbind
 
     /// Actions without an argument, by Ghostty name.
@@ -299,6 +309,7 @@ enum Action: Equatable {
         ("toggle_composer", .toggleComposer), ("toggle_prompt_queue", .togglePromptQueue),
         ("open_settings", .openSettings), ("open_config", .openConfig), ("reload_config", .reloadConfig), ("open_theme_editor", .openThemeEditor), ("quit", .quit),
         ("ignore", .ignore), ("unbind", .unbind),
+        ("exit_mode", .exitMode), ("exit_all_modes", .exitAllModes),
     ]
 
     init?(_ text: String) {
@@ -378,6 +389,12 @@ enum Action: Equatable {
         case "text": guard let a = arg, let s = Self.unescape(a) else { return nil }; self = .text(s)
         case "csi": guard let a = arg, !a.isEmpty else { return nil }; self = .csi(a)
         case "esc": guard let a = arg, !a.isEmpty else { return nil }; self = .esc(a)
+        case "enter_mode":
+            // `enter_mode:NAME` or `enter_mode:NAME:once` (Rex's client.mode.enter { name, once }).
+            let p = (arg ?? "").split(separator: ":").map { $0.trimmingCharacters(in: .whitespaces) }
+            guard let name = p.first, Keybinds.isModeName(name), p.count == 1 || (p.count == 2 && p[1] == "once")
+            else { return nil }
+            self = .enterMode(name, once: p.count == 2)
         default: return nil
         }
     }
@@ -418,6 +435,9 @@ enum Action: Equatable {
         case .text(let s): return "text:\(Self.escape(s))"
         case .csi(let s): return "csi:\(s)"
         case .esc(let s): return "esc:\(s)"
+        case .enterMode(let name, let once): return "enter_mode:\(name)" + (once ? ":once" : "")
+        case .exitMode: return "exit_mode"
+        case .exitAllModes: return "exit_all_modes"
         default: return "?"
         }
     }
@@ -531,6 +551,9 @@ enum Action: Equatable {
         ("set_setting:KEY=VALUE", "Set a setting outright, e.g. set_setting:font-size=16"),
         ("reset_setting:KEY", "The setting back to its default (its line leaves the config file)"),
         ("ignore", "Swallow the key so nothing happens"), ("unbind", "Remove a binding, so the key reaches the program"),
+        ("enter_mode:NAME[:once]", "Key modes: enter the mode NAME (its keys are bound as keybind = NAME/KEY=ACTION). While it's on, the mode's keys apply, most recently entered mode first; Escape leaves the innermost mode unless a mode binds it. With :once the mode is left after one of its own keys has performed"),
+        ("exit_mode", "Leave the innermost key mode"),
+        ("exit_all_modes", "Leave every key mode"),
     ]
 
     private static func format(_ n: Double) -> String {
@@ -593,6 +616,19 @@ enum Action: Equatable {
 /// (`ctrl+b>v`), with Ghostty's rules: nothing times out, a sequence takes
 /// its first key from a binding of that key alone, and binding the key
 /// alone again drops the sequences that start with it.
+///
+/// Key modes (Rex's key modes, also called key tables): a mode is a named
+/// table of its own, `keybind = MODE/KEY=ACTION` (sequences too:
+/// `MODE/g>g=ACTION`), whose keys apply only while the mode is on —
+/// `keybind = KEY=enter_mode:MODE` enters it (`enter_mode:MODE:once` leaves
+/// it after one of its own keys has performed), `exit_mode` leaves the
+/// innermost mode, `exit_all_modes` leaves every mode, and Escape leaves the
+/// innermost mode unless that mode binds it (Rex's `client.mode.enter`,
+/// `client.mode.exit`, `client.mode.exit_all`). `keybind = mode:MODE=exclusive`
+/// makes a mode ignore every key it doesn't bind (Rex's `rex.mode`), and
+/// `MODE/KEY=unbind` takes a key away and blocks it there (Rex's
+/// `rex.unbind`). A mode's keys are looked up innermost mode first, then
+/// outward, and at last the ordinary bindings: see `lookup` and `KeyModes`.
 struct Keybinds: Equatable {
     struct Binding: Equatable {
         var trigger: Trigger
@@ -609,13 +645,165 @@ struct Keybinds: Equatable {
     /// the trigger it matched), or nowhere.
     enum Step: Equatable { case action(Action), more(Trigger), none }
 
-    private(set) var local: [Binding] = []
+    /// One table of keys: the ordinary bindings, or a mode's. The rules are
+    /// Ghostty's: a sequence takes its first key from a binding of that key
+    /// alone, and binding a key again drops the sequences that start with it.
+    struct Table: Equatable {
+        private(set) var local: [Binding] = []
+        private(set) var sequences: [KeySequence] = []
+        /// Keys a mode's `unbind` took away: nothing, whatever is bound
+        /// outside the mode (Rex's blocked keys).
+        private(set) var blocked: Set<[Trigger]> = []
+        private var index: [Trigger: Action] = [:]
+        private var sequenceIndex: [[Trigger]: Action] = [:]
+        /// What a sequence starts with, short of all of it: `ctrl+b` of `ctrl+b>v`.
+        private var prefixes: Set<[Trigger]> = []
+
+        mutating func removeAll() { self = Table() }
+
+        /// Make `keys` (one trigger, or a sequence's) `action`'s, the newer
+        /// entry winning over what it replaces.
+        ///
+        /// Outside a mode (Ghostty's rules): a key bound again takes the
+        /// sequences that start with it with it, and `unbind` removes the
+        /// key and those sequences.
+        ///
+        /// In a mode (Rex's): a key either acts at once or starts a
+        /// sequence, never both — the newer binding wins, so binding a key
+        /// alone drops the sequences that start with it and binding a
+        /// sequence drops the key alone, while other sequences that start
+        /// with the same key stay. `unbind` removes exactly the binding
+        /// named — one key, or one sequence — and blocks it there: it does
+        /// nothing in the mode until something is bound to it again, whatever
+        /// it does outside.
+        mutating func bind(_ keys: [Trigger], _ action: Action, inMode: Bool) {
+            local.removeAll { [$0.trigger] == keys }
+            if inMode {
+                sequences.removeAll { $0.triggers == keys }
+            } else {
+                sequences.removeAll { $0.triggers.starts(with: keys) }
+            }
+            guard action != .unbind else {
+                if inMode { blocked.insert(keys) }
+                reindex()
+                return
+            }
+            if inMode { blocked.remove(keys) }
+            if keys.count == 1 {
+                if inMode {
+                    blocked.remove(keys)
+                    sequences.removeAll { $0.triggers.starts(with: keys) }
+                }
+                local.append(Binding(trigger: keys[0], action: action))
+            } else {
+                // A key on the way to it can't act by itself too.
+                local.removeAll { $0.trigger == keys[0] }
+                if inMode {
+                    blocked.remove([keys[0]])
+                } else {
+                    sequences.removeAll { keys.starts(with: $0.triggers) }
+                }
+                sequences.append(KeySequence(triggers: keys, action: action))
+            }
+            reindex()
+        }
+
+        private mutating func reindex() {
+            index = [:]
+            sequenceIndex = [:]
+            prefixes = []
+            for b in local { index[b.trigger] = b.action }
+            for s in sequences {
+                sequenceIndex[s.triggers] = s.action
+                for n in 1..<s.triggers.count { prefixes.insert(Array(s.triggers[..<n])) }
+            }
+        }
+
+        /// What one trigger does by itself (a sequence's keys do nothing here).
+        func action(for trigger: Trigger) -> Action? { index[trigger] }
+
+        /// Where a press leads after `pressed`, the keys of a sequence so far
+        /// (none: a first key). `candidates`: every trigger the press could
+        /// be, most specific first (`Trigger.candidates`).
+        func step(after pressed: [Trigger], _ candidates: [Trigger]) -> Step {
+            for t in candidates {
+                let keys = pressed + [t]
+                if keys.count == 1, let a = index[t] { return .action(a) }
+                if let a = sequenceIndex[keys] { return .action(a) }
+                if prefixes.contains(keys) { return .more(t) }
+                // Taken away in a mode (Rex): nothing. A sequence that starts
+                // with the key is still followed — unbinding a key doesn't
+                // remove the sequences that start with it.
+                if blocked.contains(keys) { return .none }
+            }
+            return .none
+        }
+
+        /// What can follow `pressed`, the keys of a sequence so far: each next
+        /// key, with the action it completes, nil where it leads further on.
+        /// In the order the keys show (which-key hints).
+        func continuations(after pressed: [Trigger]) -> [(key: Trigger, action: Action?)] {
+            guard !pressed.isEmpty else { return [] }
+            var next: [Trigger: Action?] = [:]
+            for s in sequences where s.triggers.count > pressed.count && s.triggers.starts(with: pressed) {
+                let key = s.triggers[pressed.count]
+                if s.triggers.count == pressed.count + 1 {
+                    next.updateValue(s.action, forKey: key)
+                } else if next.index(forKey: key) == nil {
+                    next.updateValue(nil, forKey: key)
+                }
+            }
+            return next.map { (key: $0.key, action: $0.value) }.sorted { $0.key.displayString < $1.key.displayString }
+        }
+    }
+
+    /// A key mode: its table, and whether it ignores every key it doesn't bind.
+    struct ModeTable: Equatable {
+        var table = Table()
+        var exclusive = false
+    }
+
+    /// The ordinary bindings (`local` and `sequences` are its two kinds).
+    private var table = Table()
     private(set) var global: [Binding] = []
-    private(set) var sequences: [KeySequence] = []
-    private var index: [Trigger: Action] = [:]
-    private var sequenceIndex: [[Trigger]: Action] = [:]
-    /// What a sequence starts with, short of all of it: `ctrl+b` of `ctrl+b>v`.
-    private var prefixes: Set<[Trigger]> = []
+    /// The key modes, in the order they were first written.
+    private(set) var modeOrder: [String] = []
+    private var modeTables: [String: ModeTable] = [:]
+
+    var local: [Binding] { table.local }
+    var sequences: [KeySequence] { table.sequences }
+    /// The key modes, in the order they were first written.
+    var modes: [(name: String, table: ModeTable)] { modeOrder.compactMap { name in modeTables[name].map { (name, $0) } } }
+
+    /// The mode `name`, or nil when no key is bound in it (and it has no options).
+    func mode(_ name: String) -> ModeTable? { modeTables[name] }
+
+    /// Whether `name` is a mode's name: lowercase letters, digits,
+    /// underscores and hyphens, and not empty (Rex's rule) — and not a
+    /// modifier's name, so `shift+/` is the slash key with Shift and never
+    /// a mode named `shift` whose key is the plain slash.
+    static func isModeName(_ name: String) -> Bool {
+        !name.isEmpty && !modifierNames.keys.contains(name)
+            && name.allSatisfy { $0.isASCII && ($0.isLowercase && $0.isLetter || $0.isNumber || $0 == "_" || $0 == "-") }
+    }
+
+    /// The keys of a mode's trigger text once its name is taken off: `left`,
+    /// `g>g` — and `=` when nothing is left (`resize/=ACTION`, whose `=` the
+    /// split took as the key itself). Nil when a key is unknown.
+    static func modeKeys(_ trigger: String, name: String) -> [Trigger]? {
+        let rest = String(trigger.dropFirst(name.count + 1))
+        return Trigger.sequence(rest.isEmpty ? "=" : rest)
+    }
+
+    /// The mode a trigger text is in: `resize` of `resize/left` (and of
+    /// `resize/g>g`, `resize/=`). Nil for an ordinary trigger: `/` alone is
+    /// the slash key, `shift+/` a key with a modifier, `ctrl+b>v` a sequence
+    /// (a mode's name has no `+` or `>` in it).
+    static func mode(of trigger: String) -> String? {
+        guard let slash = trigger.firstIndex(of: "/") else { return nil }
+        let name = String(trigger[..<slash])
+        return isModeName(name) ? name : nil
+    }
 
     /// Ghostty's macOS defaults (src/config/Config.zig), minus actions
     /// Libertty doesn't have yet (search, inspector, command palette, undo).
@@ -666,10 +854,24 @@ struct Keybinds: Equatable {
     static func validate(_ entry: String) -> String? {
         let e = entry.trimmingCharacters(in: .whitespaces)
         if e == "clear" { return nil }
+        if e.hasPrefix("mode:") {
+            guard declaration(e) != nil else {
+                return "expected mode:NAME=exclusive (a mode that ignores the keys it doesn't bind) or mode:NAME=unbind (remove the mode)"
+            }
+            return nil
+        }
         guard let (triggerText, actionText, isGlobal) = split(e) else { return "expected TRIGGER=ACTION (e.g. cmd+d=new_split:right)" }
-        guard let keys = Trigger.sequence(triggerText) else { return "unknown key or modifier in “\(triggerText)”" }
+        // `MODE/KEY`: the keys of a mode.
+        let name = mode(of: triggerText)
+        if isGlobal, name != nil { return "a global: key can't be in a mode (“\(triggerText)”)" }
+        let keysText = name.map { String(triggerText.dropFirst($0.count + 1)) } ?? triggerText
+        let keys = name.flatMap { modeKeys(triggerText, name: $0) } ?? Trigger.sequence(keysText)
+        guard let keys else { return "unknown key or modifier in “\(keysText.isEmpty ? "=" : keysText)”" }
         if isGlobal, keys.count > 1 { return "a global: key can't be a sequence (“\(triggerText)”)" }
         guard Action(actionText) != nil else {
+            if actionText.hasPrefix("enter_mode:") {
+                return "expected enter_mode:NAME or enter_mode:NAME:once (NAME: lowercase letters, digits, underscores, hyphens)"
+            }
             // A setting action says what's wrong with it ("“font-size”
             // isn't a switch: it takes a value, or increase…").
             let parts = actionText.split(separator: ":", maxSplits: 1).map(String.init)
@@ -680,7 +882,19 @@ struct Keybinds: Equatable {
         return nil
     }
 
-    /// One `keybind` value as (keys, action, global), or nil if malformed.
+    /// `mode:NAME=exclusive` (Rex's `rex.mode(NAME, { exclusive = true })`)
+    /// or `mode:NAME=unbind` (its `rex.unbind{ mode = NAME }`), as (name,
+    /// option); nil for any other entry.
+    static func declaration(_ entry: String) -> (name: String, option: String)? {
+        guard entry.hasPrefix("mode:"), let eq = entry.firstIndex(of: "=") else { return nil }
+        let name = String(entry[entry.index(entry.startIndex, offsetBy: 5)..<eq]).trimmingCharacters(in: .whitespaces)
+        let option = String(entry[entry.index(after: eq)...]).trimmingCharacters(in: .whitespaces)
+        guard isModeName(name), option == "exclusive" || option == "unbind" else { return nil }
+        return (name, option)
+    }
+
+    /// One `keybind` value as (keys, action, global), or nil if malformed
+    /// (a mode's own lines — `MODE/KEY=…`, `mode:NAME=…` — aren't one).
     /// The keys are one trigger, or a sequence's.
     static func parse(_ entry: String) -> ([Trigger], Action, Bool)? {
         guard let (t, a, g) = split(entry.trimmingCharacters(in: .whitespaces)),
@@ -693,8 +907,16 @@ struct Keybinds: Equatable {
         split(entry.trimmingCharacters(in: .whitespaces)).flatMap { Trigger.sequence($0.0) }
     }
 
+    /// The action an entry's text names, whatever kind of entry it is (a
+    /// mode's key included): what it would do. `mode:NAME=exclusive` has none.
+    static func action(of entry: String) -> Action? {
+        split(entry.trimmingCharacters(in: .whitespaces)).flatMap { Action($0.1) }
+    }
+
+
     /// `[global:]TRIGGER=ACTION`, split at the first "=" after the trigger
-    /// (a trigger may itself end in "=", as in `cmd+=`).
+    /// (a trigger may itself end in "=", as in `cmd+=`, or be a mode's
+    /// `resize/=`).
     private static func split(_ entry: String) -> (String, String, Bool)? {
         var e = entry
         var isGlobal = false
@@ -705,7 +927,17 @@ struct Keybinds: Equatable {
         if let r = e.range(of: "+=", range: searchFrom..<e.endIndex), e[r.upperBound...].hasPrefix("=") {
             searchFrom = r.upperBound
         }
-        guard let eq = e[searchFrom...].firstIndex(of: "=") else { return nil }
+        // …or a mode's: `resize/=ACTION` — the "=" right after the slash is the
+        // key itself and splits the entry too. (With a second "=", as Libertty
+        // spells the key in `cmd+=`, that one splits and this is the key.)
+        var keyIsEqual = false
+        if let slash = e.firstIndex(of: "/"), isModeName(String(e[..<slash])),
+           e[e.index(after: slash)...].hasPrefix("=") {
+            searchFrom = e.index(after: slash)
+            keyIsEqual = true
+        }
+        guard var eq = e[searchFrom...].firstIndex(of: "=") else { return nil }
+        if keyIsEqual, e[e.index(after: eq)...].hasPrefix("=") { eq = e.index(after: eq) }
         let trigger = String(e[..<eq]).trimmingCharacters(in: .whitespaces)
         let action = String(e[e.index(after: eq)...]).trimmingCharacters(in: .whitespaces)
         guard !trigger.isEmpty, !action.isEmpty else { return nil }
@@ -716,12 +948,32 @@ struct Keybinds: Equatable {
         for entry in (includeDefaults ? Self.defaults : []) + entries {
             let e = entry.trimmingCharacters(in: .whitespaces)
             if e == "clear" {
-                local.removeAll()
+                table.removeAll()
                 global.removeAll()
-                sequences.removeAll()
+                modeOrder.removeAll()
+                modeTables.removeAll()
                 continue
             }
-            guard let (t, a, isGlobal) = Self.split(e), let keys = Trigger.sequence(t), let action = Action(a) else { continue }
+            // A mode's options, or the mode itself removed.
+            if let (name, option) = Self.declaration(e) {
+                if option == "unbind" {
+                    modeTables[name] = nil
+                    modeOrder.removeAll { $0 == name }
+                } else {
+                    if modeTables[name] == nil { modeOrder.append(name) }
+                    modeTables[name, default: ModeTable()].exclusive = true
+                }
+                continue
+            }
+            guard let (t, a, isGlobal) = Self.split(e), let action = Action(a) else { continue }
+            // `MODE/KEYS=ACTION`: a key of that mode, and of no other.
+            if let name = Self.mode(of: t) {
+                guard !isGlobal, let keys = Self.modeKeys(t, name: name) else { continue }
+                if modeTables[name] == nil { modeOrder.append(name) }
+                modeTables[name, default: ModeTable()].table.bind(keys, action, inMode: true)
+                continue
+            }
+            guard let keys = Trigger.sequence(t) else { continue }
             if isGlobal {
                 // (The system takes a global key at once: it can't wait for a second.)
                 guard keys.count == 1 else { continue }
@@ -729,30 +981,13 @@ struct Keybinds: Equatable {
                 if action != .unbind { global.append(Binding(trigger: keys[0], action: action)) }
                 continue
             }
-            // These keys are this entry's now: what they did goes, and so does
-            // every sequence that starts with them.
-            local.removeAll { [$0.trigger] == keys }
-            sequences.removeAll { $0.triggers.starts(with: keys) }
-            guard action != .unbind else { continue }
-            if keys.count == 1 {
-                local.append(Binding(trigger: keys[0], action: action))
-            } else {
-                // A key on the way to it can't act by itself too.
-                local.removeAll { $0.trigger == keys[0] }
-                sequences.removeAll { keys.starts(with: $0.triggers) }
-                sequences.append(KeySequence(triggers: keys, action: action))
-            }
-        }
-        for b in local { index[b.trigger] = b.action }
-        for s in sequences {
-            sequenceIndex[s.triggers] = s.action
-            for n in 1..<s.triggers.count { prefixes.insert(Array(s.triggers[..<n])) }
+            table.bind(keys, action, inMode: false)
         }
     }
 
     /// What one press does by itself (a sequence's keys do nothing here).
     func action(for event: NSEvent) -> Action? {
-        for t in Trigger.candidates(for: event) { if let a = index[t] { return a } }
+        for t in Trigger.candidates(for: event) { if let a = table.action(for: t) { return a } }
         return nil
     }
 
@@ -760,13 +995,101 @@ struct Keybinds: Equatable {
     /// (none: a first key). `candidates`: every trigger the press could be,
     /// most specific first (`Trigger.candidates`).
     func step(after pressed: [Trigger], _ candidates: [Trigger]) -> Step {
-        for t in candidates {
-            let keys = pressed + [t]
-            if keys.count == 1, let a = index[t] { return .action(a) }
-            if let a = sequenceIndex[keys] { return .action(a) }
-            if prefixes.contains(keys) { return .more(t) }
+        table.step(after: pressed, candidates)
+    }
+
+    /// What a press comes to with the key modes in `stack` on (outermost
+    /// first, innermost last): what the ordinary bindings say (`.base`), what
+    /// the mode at `depth` says (`.mode`: a key it owns — or `.none`, a
+    /// sequence under way in that mode leads nowhere and the mode isn't
+    /// exclusive, so the keys held back go to the program and the press is
+    /// looked up again from scratch, as `PendingKeys` does), nothing at all
+    /// (`.swallowed`: a mode is exclusive and has no use for it, or a mode
+    /// blocks it), or the innermost mode is left (`.leave`: Escape, which the
+    /// innermost mode doesn't bind; a sequence under way is cancelled with it).
+    /// `heldIn`: the mode a sequence under way was started in (`pressed` is
+    /// its keys so far; nil for one in the ordinary bindings). A sequence is
+    /// followed where it started and nowhere else.
+    enum Lookup: Equatable { case base(Step), mode(Int, Step), swallowed, leave }
+
+    func lookup(after pressed: [Trigger], _ candidates: [Trigger], stack: [KeyModes.Frame], heldIn: Int? = nil) -> Lookup {
+        guard let inner = stack.last else { return .base(table.step(after: pressed, candidates)) }
+        // Escape partway through a sequence cancels it (Rex), and leaves the mode.
+        if !pressed.isEmpty, candidates.contains(Trigger.plainEscape) { return .leave }
+        if !pressed.isEmpty {
+            if let depth = heldIn {
+                // The mode it was started in: its next key, or nothing.
+                guard stack.indices.contains(depth), let mode = modeTables[stack[depth].name] else { return .base(.none) }
+                for t in candidates {
+                    let step = mode.table.step(after: pressed, [t])
+                    if step != .none { return .mode(depth, step) }
+                    if mode.table.blocked.contains(pressed + [t]) { return .swallowed }
+                }
+                // An exclusive mode ignores the key, and drops the keys held back; any other lets them go to the program and the press start over.
+                return mode.exclusive ? .swallowed : .mode(depth, .none)
+            }
+            let step = table.step(after: pressed, candidates)
+            if step != .none { return .base(step) }
+            // (An exclusive mode ignores a key that doesn't finish the sequence.)
+            return stack.contains { modeTables[$0.name]?.exclusive == true } ? .swallowed : .base(.none)
         }
-        return .none
+        // Escape leaves the innermost mode, unless that mode binds it.
+        if candidates.contains(Trigger.plainEscape) {
+            guard let innerTable = modeTables[inner.name]?.table else { return .leave }
+            if innerTable.blocked.contains([Trigger.plainEscape]) { return .swallowed }
+            if innerTable.step(after: [], [Trigger.plainEscape]) == .none { return .leave }
+        }
+        // The most recently entered mode first, then outward.
+        for (depth, frame) in stack.enumerated().reversed() {
+            guard let mode = modeTables[frame.name] else { continue }
+            for t in candidates {
+                let step = mode.table.step(after: [], [t])
+                if step != .none { return .mode(depth, step) }
+                // Taken away in this mode: nothing, whatever it's bound to outside.
+                if mode.table.blocked.contains([t]) { return .swallowed }
+            }
+            // Exclusive: a key it doesn't bind does nothing, not even what an outer mode or the ordinary bindings say.
+            if mode.exclusive { return .swallowed }
+        }
+        return .base(table.step(after: [], candidates))
+    }
+
+    /// Whether `trigger` is taken away in the mode `name` (`MODE/KEY=unbind`):
+    /// it does nothing there, whatever it's bound to elsewhere.
+    func isBlocked(_ trigger: Trigger, inMode name: String?) -> Bool {
+        name.flatMap { modeTables[$0] }?.table.blocked.contains([trigger]) == true
+    }
+
+    /// Whether a key mode on (in `stack`) has its own use for a press that
+    /// could be `candidates`: bound in one of the modes, blocked, ignored by
+    /// an exclusive mode, or Escape that leaves the mode. A press no mode has
+    /// a use for goes on as it would with no mode on.
+    func modeTakes(_ candidates: [Trigger], stack: [KeyModes.Frame]) -> Bool {
+        if case .base = lookup(after: [], candidates, stack: stack) { return false }
+        return true
+    }
+
+    /// `enter_mode:NAME` lines naming a mode that doesn't exist (no key bound in it, no options).
+    var undefinedModes: [String] {
+        var names: [String] = []
+        for b in table.local + global {
+            if case .enterMode(let name, _) = b.action, modeTables[name] == nil, !names.contains(name) { names.append(name) }
+        }
+        return names
+    }
+
+    /// Every mode's own lines as (keys, action) for `libertty +list-keybinds`: `mode:resize = exclusive`, `resize/left = …`, and the keys a mode blocks as `unbind`.
+    var modeBindings: [(keys: String, action: String)] {
+        var rows: [(String, String)] = []
+        for (name, mode) in modes {
+            if mode.exclusive { rows.append(("mode:" + name, "exclusive")) }
+            for b in mode.table.local { rows.append(("\(name)/" + b.trigger.configString, b.action.configString)) }
+            for s in mode.table.sequences { rows.append(("\(name)/" + s.triggers.configString, s.action.configString)) }
+            for keys in mode.table.blocked.sorted(by: { $0.configString < $1.configString }) {
+                rows.append(("\(name)/" + keys.configString, "unbind"))
+            }
+        }
+        return rows
     }
 
     /// The first trigger bound to `action`, for the menu's key equivalent
@@ -779,17 +1102,18 @@ struct Keybinds: Equatable {
     /// key, with the action it completes, nil where it leads further on.
     /// In the order the keys show (which-key hints).
     func continuations(after pressed: [Trigger]) -> [(key: Trigger, action: Action?)] {
-        guard !pressed.isEmpty else { return [] }
-        var next: [Trigger: Action?] = [:]
-        for s in sequences where s.triggers.count > pressed.count && s.triggers.starts(with: pressed) {
-            let key = s.triggers[pressed.count]
-            if s.triggers.count == pressed.count + 1 {
-                next.updateValue(s.action, forKey: key)
-            } else if next.index(forKey: key) == nil {
-                next.updateValue(nil, forKey: key)
-            }
+        table.continuations(after: pressed)
+    }
+
+    /// The same with the key modes in `stack` on: the innermost mode that
+    /// has something to follow shows its own (so the hint list is the one
+    /// that decides the next key).
+    func continuations(after pressed: [Trigger], stack: [KeyModes.Frame]) -> [(key: Trigger, action: Action?)] {
+        for frame in stack.reversed() {
+            let next = modeTables[frame.name]?.table.continuations(after: pressed) ?? []
+            if !next.isEmpty { return next }
         }
-        return next.map { (key: $0.key, action: $0.value) }.sorted { $0.key.displayString < $1.key.displayString }
+        return table.continuations(after: pressed)
     }
 
     /// The keys bound to `action` as shown beside its name: "⌘D", or a
@@ -797,6 +1121,78 @@ struct Keybinds: Equatable {
     func keys(for action: Action) -> String? {
         trigger(for: action)?.displayString ?? sequences.first { $0.action == action }?.triggers.displayString
     }
+}
+
+// MARK: - Key modes
+
+/// The key modes on (Rex's key modes; `Keybinds` holds their tables): a
+/// stack of entered modes, innermost last, shared by every pane — a mode
+/// stays on as the keyboard moves from one pane to another, as Rex's
+/// client-wide `client.mode.*` does. A key is looked up in the most
+/// recently entered mode first, then outward, and at last in the ordinary
+/// bindings (`Keybinds.lookup`).
+final class KeyModes {
+    static let shared = KeyModes()
+    /// Posted on the main thread whenever the stack changes.
+    static let changed = Notification.Name("dev.libertty.keymodes.changed")
+
+    struct Frame: Equatable {
+        var name: String
+        /// Left after one of its own keys has performed (Rex's `once`).
+        var once: Bool
+    }
+
+    private(set) var frames: [Frame] = []
+    var isActive: Bool { !frames.isEmpty }
+
+    /// Enter `name`. False, and nothing changes, when no such mode is defined.
+    @discardableResult
+    func enter(_ name: String, once: Bool, in keybinds: Keybinds) -> Bool {
+        guard keybinds.mode(name) != nil else { return false }
+        frames.append(Frame(name: name, once: once))
+        notify()
+        return true
+    }
+
+    /// A key the mode at `depth` owns carried out its action: that mode is
+    /// left at once when it was entered `once` (a deeper mode the action
+    /// entered itself is left where it is).
+    func didPerform(depth: Int) {
+        guard frames.indices.contains(depth), frames[depth].once else { return }
+        frames.remove(at: depth)
+        notify()
+    }
+
+    /// Leave the innermost mode. False when none is on.
+    @discardableResult
+    func exit() -> Bool {
+        guard !frames.isEmpty else { return false }
+        frames.removeLast()
+        notify()
+        return true
+    }
+
+    /// Leave every mode. False when none is on.
+    @discardableResult
+    func exitAll() -> Bool {
+        guard !frames.isEmpty else { return false }
+        frames.removeAll()
+        notify()
+        return true
+    }
+
+    /// The keybind table changed: modes that are gone take their frames with them.
+    func prune(against keybinds: Keybinds) {
+        let kept = frames.filter { keybinds.mode($0.name) != nil }
+        guard kept.count != frames.count else { return }
+        frames = kept
+        notify()
+    }
+
+    /// What the mode tag says: "resize", "resize › arrows" for one entered inside another; nil when none is on.
+    var label: String? { frames.isEmpty ? nil : frames.map(\.name).joined(separator: " › ") }
+
+    private func notify() { NotificationCenter.default.post(name: Self.changed, object: self) }
 }
 
 // MARK: - A sequence under way
@@ -821,8 +1217,17 @@ final class PendingKeys {
         case action(Action)
         /// The last key of a sequence: taken whatever the action does.
         case completed(Action)
+        /// A key a key mode owns (one press, or the last of a sequence): taken
+        /// whatever the action does; `depth` is the mode's frame on `KeyModes`.
+        case modeAction(Action, depth: Int)
         /// On the way through a sequence (or a held key repeating): taken, nothing happens yet.
         case held
+        /// A key mode takes it and nothing happens: it is exclusive and has no
+        /// use for the key, or it blocks the key.
+        case swallowed
+        /// Escape in a key mode that doesn't bind it: the sequence under way
+        /// is dropped and the innermost mode is left.
+        case leaveMode
         case unbound
     }
 
@@ -834,34 +1239,74 @@ final class PendingKeys {
     /// A key held down after it was taken repeats into nothing, rather than
     /// starting over or reaching the program.
     private var taken: UInt16?
+    /// The key mode (its depth in the stack) whose sequence is under way; nil
+    /// for one in the ordinary bindings. A sequence is followed where it started.
+    private var heldIn: Int?
+    /// The trigger each of `events` was held back as.
+    private var triggers: [Trigger] = []
 
-    /// What `event`, a key pressed in `owner`, does. `flush` gets the keys
-    /// held back when the sequence leads nowhere, in the order pressed.
-    func press(_ event: NSEvent, in owner: AnyObject, keybinds: Keybinds, flush: (NSEvent) -> Void) -> Outcome {
+    /// What `event`, a key pressed in `owner`, does, with the key modes in
+    /// `stack` on. `flush` gets the keys held back when the sequence leads
+    /// nowhere, in the order pressed.
+    func press(_ event: NSEvent, in owner: AnyObject, keybinds: Keybinds, modes stack: [KeyModes.Frame] = [],
+               flush: (NSEvent) -> Void) -> Outcome {
         if event.isARepeat, event.keyCode == taken { return .held }
         taken = nil
         // Focus moved on mid-sequence: those keys were another pane's, and stay unsent.
         if self.owner !== owner { reset() }
-        switch keybinds.step(after: pressed, Trigger.candidates(for: event)) {
-        case .action(let action):
+        switch keybinds.lookup(after: pressed, Trigger.candidates(for: event), stack: stack, heldIn: heldIn) {
+        case .base(.action(let action)):
             let sequence = !pressed.isEmpty
             reset()
             guard sequence else { return .action(action) }
             taken = event.keyCode
             return .completed(action)
-        case .more(let trigger):
+        case .base(.more(let trigger)):
             pressed.append(trigger)
             events.append(event)
             self.owner = owner
             taken = event.keyCode
+            triggers.append(trigger)
             (owner as? PendingKeysDisplay)?.showPendingKeys(pressed)
             return .held
-        case .none:
+        case .base(.none):
             guard !pressed.isEmpty else { return .unbound }
             let held = events
             reset()
             held.forEach(flush)
-            return press(event, in: owner, keybinds: keybinds, flush: flush)
+            return press(event, in: owner, keybinds: keybinds, modes: stack, flush: flush)
+        case .mode(let depth, .action(let action)):
+            reset()
+            taken = event.keyCode
+            return .modeAction(action, depth: depth)
+        case .mode(let depth, .more(let trigger)):
+            pressed.append(trigger)
+            events.append(event)
+            self.owner = owner
+            taken = event.keyCode
+            heldIn = depth
+            triggers.append(trigger)
+            (owner as? PendingKeysDisplay)?.showPendingKeys(pressed)
+            return .held
+        case .mode(let depth, .none):
+            // A sequence started in a mode that lets the keys it doesn't bind
+            // through, and this press isn't part of it: as outside a mode, the
+            // keys held back go to the program and the press is looked up again
+            // — except a key the mode took away, which does nothing there.
+            guard !pressed.isEmpty else { return .unbound }
+            let name = stack.indices.contains(depth) ? stack[depth].name : nil
+            let held = zip(events, triggers).filter { !keybinds.isBlocked($0.1, inMode: name) }.map(\.0)
+            reset()
+            held.forEach(flush)
+            return press(event, in: owner, keybinds: keybinds, modes: stack, flush: flush)
+        case .swallowed:
+            reset()
+            taken = event.keyCode
+            return .swallowed
+        case .leave:
+            reset()
+            taken = event.keyCode
+            return .leaveMode
         }
     }
 
@@ -871,6 +1316,8 @@ final class PendingKeys {
         pressed = []
         events = []
         owner = nil
+        heldIn = nil
+        triggers = []
         shown?.showPendingKeys([])
     }
 

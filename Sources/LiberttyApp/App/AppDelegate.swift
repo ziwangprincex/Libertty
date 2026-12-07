@@ -437,6 +437,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         if launched, !oneShot { MainActor.assumeIsolated { MenuBarIcon.shared.apply(store.config.menuBarIcon) } }
         if launched, !oneShot { MainActor.assumeIsolated { WebAccess.shared.apply(store.config) } }
         let keybinds = store.keybinds
+        // Key modes: a mode the new keybinds no longer define takes its frame
+        // with it, and a sequence under way may no longer exist.
+        KeyModes.shared.prune(against: keybinds)
+        PendingKeys.shared.reset()
         if keybinds != menuKeybinds {
             menuKeybinds = keybinds
             NSApp.mainMenu = makeMainMenu(keybinds)

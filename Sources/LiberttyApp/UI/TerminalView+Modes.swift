@@ -68,6 +68,12 @@ extension TerminalView {
     /// Copy mode or hint mode has the keyboard: nothing typed reaches the program.
     var isInMode: Bool { copyMode != nil || hintsActive }
 
+    /// A key mode that ignores every key it doesn't bind is on (KeyModes):
+    /// a modifier pressed alone is a key like any other, and reaches no program.
+    var isInExclusiveKeyMode: Bool {
+        KeyModes.shared.frames.contains { ConfigStore.shared.keybinds.mode($0.name)?.exclusive == true }
+    }
+
     /// What the mode tag says (the UI probe): nil when hidden.
     var modeShown: String? { modeTagView.flatMap { $0.isHidden ? nil : $0.stringValue.trimmingCharacters(in: .whitespaces) } }
 
@@ -145,11 +151,15 @@ extension TerminalView {
         if copyMode != nil { showModeTag() }
     }
 
-    /// A key the mode has no use for: a keybind's (⌃Tab, a sequence) — never the program's.
+    /// A key the mode has no use for: a keybind's (⌃Tab, a sequence) — never
+    /// the program's. Copy and hint mode own the keyboard, so the key modes
+    /// wait until they are over.
     private func keybindInMode(_ event: NSEvent) {
         switch PendingKeys.shared.press(event, in: self, keybinds: ConfigStore.shared.keybinds, flush: { _ in }) {
         case .action(let action), .completed(let action): ActionDispatcher.perform(action, in: self)
-        case .held, .unbound: break
+        // (No key mode is consulted here: its keys would be taken, and the
+        // mode left by Escape, behind copy or hint mode's back.)
+        case .modeAction, .swallowed, .leaveMode, .held, .unbound: break
         }
     }
 
@@ -416,7 +426,8 @@ extension TerminalView {
             case .block: text = L10n.t("Copy Mode · Visual Block")
             }
         } else {
-            text = nil
+            // A key mode (KeyModes): its name, or "outer › inner" for one entered inside another.
+            text = KeyModes.shared.label
         }
         modeTagFlash?.invalidate()
         guard let text else {
@@ -438,7 +449,7 @@ extension TerminalView {
         modeTagFlash?.invalidate()
         modeTagFlash = Timer.scheduledTimer(withTimeInterval: 1.2, repeats: false) { [weak self] _ in
             guard let self, !self.isInMode else { return }
-            self.modeTagView?.isHidden = true
+            self.showModeTag()
         }
     }
 
@@ -459,6 +470,16 @@ extension TerminalView {
         if hintsActive { layoutHints() }
     }
 
+    /// The key modes on changed (a key entered or left one, in this pane or
+    /// another): the tag and the list of what can follow say so.
+    @objc func keyModesChanged(_ note: Notification) {
+        showModeTag()
+        updateKeyHints()
+        if let label = KeyModes.shared.label, window?.firstResponder === self {
+            announce(L10n.t("Key mode %@").replacingOccurrences(of: "%@", with: label))
+        }
+    }
+
     func modesAppearanceChanged() {
         if let modeTag = modeTagView, !modeTag.isHidden { updateGround(of: modeTag, alpha: 0.92) }
         keyHints?.updateColors()
@@ -476,7 +497,7 @@ extension TerminalView {
         keyHintsTimer?.invalidate()
         keyHintsTimer = nil
         let entries = pendingSequence.isEmpty || !ConfigStore.shared.config.keySequenceHints ? []
-            : ConfigStore.shared.keybinds.continuations(after: pendingSequence).map { next in
+            : ConfigStore.shared.keybinds.continuations(after: pendingSequence, stack: KeyModes.shared.frames).map { next in
                 (key: next.key.displayString, title: next.action.map(Self.title(of:)) ?? "…")
             }
         guard !entries.isEmpty else {

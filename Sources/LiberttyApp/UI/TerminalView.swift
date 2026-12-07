@@ -253,8 +253,11 @@ final class TerminalView: NSView, NSTextInputClient, NSMenuItemValidation, Pendi
         displayLink?.invalidate()
         displayLink = nil
         NotificationCenter.default.removeObserver(self, name: NSWindow.didMoveNotification, object: nil)
+        NotificationCenter.default.removeObserver(self, name: KeyModes.changed, object: nil)
         if let window {
             NotificationCenter.default.addObserver(self, selector: #selector(windowMoved(_:)), name: NSWindow.didMoveNotification, object: window)
+            // Key modes are on for every pane at once: each shows the tag.
+            NotificationCenter.default.addObserver(self, selector: #selector(keyModesChanged(_:)), name: KeyModes.changed, object: nil)
         }
         guard window != nil else {
             // Out of the window (closed, parked, another tab): it draws no
@@ -1138,7 +1141,23 @@ final class TerminalView: NSView, NSTextInputClient, NSMenuItemValidation, Pendi
         case .completed(let action) where isInMode && action.sendsInput: return true
         case .action(let action): return ActionDispatcher.perform(action, in: self)
         case .completed(let action): ActionDispatcher.perform(action, in: self); return true
+        // (In copy or hint mode the key modes wait: the key is taken, nothing changes.)
+        case .modeAction(let action, let depth):
+            guard !isInMode else { return true }
+            modeKeyTaken(event)
+            if ActionDispatcher.perform(action, in: self) { KeyModes.shared.didPerform(depth: depth) }
+            return true
         case .held: return true
+        // A key mode that ignores (or blocks) the key: no menu's either.
+        case .swallowed:
+            guard !isInMode else { return true }
+            modeKeyTaken(event)
+            return true
+        case .leaveMode:
+            guard !isInMode else { return true }
+            modeKeyTaken(event)
+            KeyModes.shared.exit()
+            return true
         case .unbound:
             // Keys AppKit wouldn't give the pane, the program's all the same
             // (Ghostty passes them on so too).
@@ -1185,8 +1204,14 @@ final class TerminalView: NSView, NSTextInputClient, NSMenuItemValidation, Pendi
     /// key at a time: keys of a sequence that leads nowhere go to the
     /// program after all, in the order they were pressed.
     private func pressKeybind(_ event: NSEvent) -> PendingKeys.Outcome {
-        PendingKeys.shared.press(event, in: self, keybinds: ConfigStore.shared.keybinds) { keyDownUnbound(with: $0) }
+        PendingKeys.shared.press(event, in: self, keybinds: ConfigStore.shared.keybinds, modes: KeyModes.shared.frames) {
+            keyDownUnbound(with: $0)
+        }
     }
+
+    /// A key a key mode took for its own: its release isn't the program's
+    /// either (it never saw the press), as with copy mode's keys.
+    private func modeKeyTaken(_ event: NSEvent) { modeKeys.insert(event.keyCode) }
 
     /// The keys of a sequence under way, "⌃B …"; none: it's over.
     func showPendingKeys(_ keys: [Trigger]) {
@@ -1212,13 +1237,25 @@ final class TerminalView: NSView, NSTextInputClient, NSMenuItemValidation, Pendi
         unclaimedKey = nil
         if isInMode, !hasMarkedText() { return modeKeyDown(event) }
         // Autocomplete's keys first (only while its list is open or a
-        // suggestion shows), unless a key sequence is under way.
+        // suggestion shows), unless a key sequence is under way — or a key
+        // mode has its own use for the key.
         if !hasMarkedText(), PendingKeys.shared.pressed.isEmpty, handleAutocompleteKey(event) { return }
         if !hasMarkedText() {
             switch pressKeybind(event) {
             case .action(let action): if ActionDispatcher.perform(action, in: self) { return }
             case .completed(let action): ActionDispatcher.perform(action, in: self); return
+            case .modeAction(let action, let depth):
+                modeKeyTaken(event)
+                if ActionDispatcher.perform(action, in: self) { KeyModes.shared.didPerform(depth: depth) }
+                return
             case .held: return
+            case .swallowed:
+                modeKeyTaken(event)
+                return
+            case .leaveMode:
+                modeKeyTaken(event)
+                KeyModes.shared.exit()
+                return
             case .unbound: break
             }
         }
@@ -1324,7 +1361,7 @@ final class TerminalView: NSView, NSTextInputClient, NSMenuItemValidation, Pendi
 
     override func flagsChanged(with event: NSEvent) {
         modifiersChangedForLinks(event)
-        guard !isInMode, let key = ghosttyKeyForKeyCode[event.keyCode],
+        guard !isInMode, !isInExclusiveKeyMode, let key = ghosttyKeyForKeyCode[event.keyCode],
               let action = Self.modifierAction(key, event.modifierFlags), !hasMarkedText() else { return }
         send(event, action: action, text: nil)
     }
