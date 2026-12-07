@@ -110,6 +110,8 @@ enum CLI {
         case "+complete": status = complete(rest)
         case "+daemon": status = daemonCommand(rest)
         case "+clients": status = clients(rest)
+        case "+pair": status = pair(rest)
+        case "+devices": status = devices(rest)
         default:
             fail("unknown command \(command); see libertty +help")
             status = 2
@@ -272,6 +274,14 @@ enum CLI {
                                          its log's last N lines (50); -f: and what follows, until ^C
           libertty +clients [--json]        who is connected to liberttyd: windows, +events, +wait, Macs over ssh
         Inside Libertty, $LIBERTTY_SESSION is the current pane's ID.
+
+        Web Access (Libertty ▸ Web Access…; it has to be on):
+          libertty +pair [--name NAME] [--ttl SECONDS] [--json]
+                                         a one-time code that pairs a device: open the URL it prints on the
+                                         device (the code is in the link; the QR code is in the panel), and
+                                         the device gets access of its own — the link above stays yours
+          libertty +devices [list] [--json] | revoke ID | rename ID NAME
+                                         the devices paired with Web Access; revoke takes a device's access away at once
 
         Programs and agents:
           libertty +status STATE [--app NAME] [--title TEXT] [--message TEXT] [--kind KIND] [--progress N] [--id ID]

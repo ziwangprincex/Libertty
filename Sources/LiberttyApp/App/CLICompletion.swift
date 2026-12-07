@@ -165,6 +165,12 @@ enum CLISpec {
                         Flag("--lines", .number, "logs: how many lines")],
                 arguments: [.choice(daemonCommands)], hostable: true),
         Command(name: "+clients", summary: "who is connected to liberttyd", flags: [Flag("--json")], hostable: true),
+        // Web Access
+        Command(name: "+pair", summary: "a one-time code that pairs a device with Web Access",
+                flags: [Flag("--name", .text, "the device's name"), Flag("--ttl", .number, "seconds the code is good for (120)"),
+                        Flag("--json")]),
+        Command(name: "+devices", summary: "the devices paired with Web Access",
+                flags: [Flag("--json")], arguments: [.choice(["list", "revoke", "rename"]), .text, .text]),
         // Programs and agents
         Command(name: "+status", summary: "report what a program is doing (OSC 7501)",
                 flags: [Flag("--app", .text), Flag("--title", .text), Flag("--message", .text),

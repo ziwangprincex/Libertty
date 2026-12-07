@@ -138,6 +138,29 @@ struct CLITests {
         #expect(RemoteControlPolicy.refusal("+update", [], config: on) == nil)
     }
 
+    @Test func remoteControlRefusesPairingAndForgetsDevices() {
+        let off = config(false), on = config(true)
+        // Giving a device access to the terminals is driving.
+        #expect(RemoteControlPolicy.refusal("+pair", [], config: off) != nil)
+        #expect(RemoteControlPolicy.refusal("+pair", ["--name", "Phone"], config: off) != nil)
+        #expect(RemoteControlPolicy.refusal("+pair", ["--json"], config: on) == nil)
+        // So is taking it away, or naming one; which devices there are is reading.
+        #expect(RemoteControlPolicy.refusal("+devices", [], config: off) == nil)
+        #expect(RemoteControlPolicy.refusal("+devices", ["--json"], config: off) == nil)
+        #expect(RemoteControlPolicy.refusal("+devices", ["list"], config: off) == nil)
+        #expect(RemoteControlPolicy.refusal("+devices", ["list", "--json"], config: off) == nil)
+        #expect(RemoteControlPolicy.refusal("+devices", ["revoke", "1a2b3c4d"], config: off) != nil)
+        #expect(RemoteControlPolicy.refusal("+devices", ["rename", "1a2b3c4d", "Phone"], config: off) != nil)
+        #expect(RemoteControlPolicy.refusal("+devices", ["revoke", "1a2b3c4d"], config: on) == nil)
+        // The app refuses its requests the same way.
+        #expect(RemoteControlPolicy.refuses(["kind": "pair"], config: off))
+        #expect(RemoteControlPolicy.refuses(["kind": "devices", "op": "revoke"], config: off))
+        #expect(RemoteControlPolicy.refuses(["kind": "devices", "op": "rename"], config: off))
+        #expect(!RemoteControlPolicy.refuses(["kind": "devices", "op": "list"], config: off))
+        #expect(!RemoteControlPolicy.refuses(["kind": "devices"], config: off))
+        #expect(!RemoteControlPolicy.refuses(["kind": "pair"], config: on))
+    }
+
     @Test func remoteControlLetsAnAgentNameItsOwnSession() {
         let off = config(false), env = ["LIBERTTY_SESSION": "1a2b3c4d"]
         #expect(RemoteControlPolicy.refusal("+rename-session", ["fix login"], config: off, environment: env) == nil)

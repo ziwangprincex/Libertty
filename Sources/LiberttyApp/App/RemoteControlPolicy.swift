@@ -17,7 +17,7 @@ enum RemoteControlPolicy {
     static let driving: Set<String> = [
         "+action", "+focus", "+new-window", "+new-tab", "+attach", "+connect", "+split", "+move-pane", "+swap-pane",
         "+resize-pane", "+send", "+send-key", "+prompt", "+new-session", "+kill-session", "+resume", "+pick", "+input",
-        "+set", "+unset",
+        "+set", "+unset", "+pair", "+devices",
     ]
 
     /// The requests the app still takes (`RemoteControl` kinds): they read,
@@ -64,6 +64,12 @@ enum RemoteControlPolicy {
             let own = args.count == 1 ? !mine.isEmpty : (args.count == 2 && !mine.isEmpty && args[0] == mine)
             return own ? nil : message
         }
+        if command == "+devices" {
+            // Giving a device access to the terminals, taking it away, or
+            // naming one: driving. Which devices there are is reading.
+            let sub = args.first { !$0.hasPrefix("-") }
+            return sub == nil || sub == "list" ? nil : message
+        }
         return driving.contains(command) ? message : nil
     }
 
@@ -72,6 +78,7 @@ enum RemoteControlPolicy {
         guard !config.remoteControl else { return false }
         if info["kind"] == "queue" { return info["op"] != "list" }
         if info["kind"] == "forward" { return info["op"] != "ls" }
+        if info["kind"] == "devices" { return (info["op"] ?? "list") != "list" }
         return !readingKinds.contains(info["kind"] ?? "action")
     }
 }
