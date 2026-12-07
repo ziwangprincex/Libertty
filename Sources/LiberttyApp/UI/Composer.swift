@@ -59,12 +59,13 @@ final class ComposerView: NSView, CapsuleObstacle {
             (closeButton, "xmark", "Close Composer", #selector(closeComposer(_:))),
         ] {
             button.isBordered = false
-            button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: L10n.t(label))
+            button.image = LineIcons.image(symbol, description: L10n.t(label))
             button.contentTintColor = .secondaryLabelColor
             button.target = self
             button.action = action
             button.toolTip = L10n.t(label)
             button.setAccessibleLabel(L10n.t(label))
+            LineIcons.animate(button)
             addSubview(button)
         }
         for (button, label, action) in [(sendButton, "Send", #selector(send(_:))), (queueButton, "Queue", #selector(queue(_:)))] {
@@ -347,7 +348,7 @@ final class ComposerView: NSView, CapsuleObstacle {
         }
         layer?.cornerRadius = 0
         layer?.borderWidth = 0
-        popButton.image = NSImage(systemSymbolName: "rectangle.bottomhalf.inset.filled", accessibilityDescription: L10n.t("Pop In"))
+        popButton.image = LineIcons.image("rectangle.bottomhalf.inset.filled", description: L10n.t("Pop In"))
         popButton.toolTip = L10n.t("Pop In")
         popButton.setAccessibleLabel(L10n.t("Pop In"))
         updateColors()
@@ -366,7 +367,7 @@ final class ComposerView: NSView, CapsuleObstacle {
         panel.orderOut(nil)
         layer?.cornerRadius = 10
         layer?.borderWidth = 1
-        popButton.image = NSImage(systemSymbolName: "macwindow", accessibilityDescription: L10n.t("Pop Out"))
+        popButton.image = LineIcons.image("macwindow", description: L10n.t("Pop Out"))
         popButton.toolTip = L10n.t("Pop Out")
         popButton.setAccessibleLabel(L10n.t("Pop Out"))
         updateColors()
@@ -555,7 +556,8 @@ private final class ClosureButton: NSButton {
         super.init(frame: .zero)
         isBordered = false
         title = ""
-        image = symbol.flatMap { NSImage(systemSymbolName: $0, accessibilityDescription: label) }
+        image = symbol.flatMap { LineIcons.image($0, description: label) }
+        LineIcons.animate(self)
         contentTintColor = .secondaryLabelColor
         toolTip = label
         setAccessibleLabel(label)

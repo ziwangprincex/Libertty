@@ -40,11 +40,8 @@ private struct ConfigurationErrorsView: View {
     var body: some View {
         VStack {
             HStack {
-                Image(systemName: "exclamationmark.triangle.fill")
-                    .foregroundColor(.yellow)
-                    .font(.system(size: 52))
+                LineIcons.view("exclamationmark.triangle.fill", size: 69, color: .yellow, label: L10n.t("Warning"))
                     .padding()
-                    .accessibilityLabel(L10n.t("Warning"))
                 Text("""
                     ^[\(model.errors.count) error(s) were](inflect: true) found while loading the configuration. \
                     Please review the errors below and reload your configuration or ignore the erroneous lines.

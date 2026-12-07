@@ -44,6 +44,14 @@ let package = Package(
     targets: [
         .systemLibrary(name: "CGhosttyVt", path: "Sources/CGhosttyVt"),
         .target(name: "CPty", path: "Sources/CPty"),
+        // Kubai Icons (icons.kubai.design, MIT): the interface's line-style icons, each with a motion
+        // of its own. SwiftUI views, hosted where AppKit draws icons (Design/LineIcons.swift). The
+        // line style only, from kubai-icons-swift 0.21.1; see Sources/KubaiIcons/README.md.
+        .target(
+            name: "KubaiIcons",
+            path: "Sources/KubaiIcons",
+            exclude: ["LICENSE", "README.md"]
+        ),
         // What the app and liberttyd share: the pty, the daemon protocol and server.
         .target(
             name: "LiberttyCore",
@@ -69,7 +77,7 @@ let package = Package(
         // that starts it.
         .target(
             name: "LiberttyApp",
-            dependencies: ["CGhosttyVt", "CPty", "LiberttyCore"],
+            dependencies: ["CGhosttyVt", "CPty", "LiberttyCore", "KubaiIcons"],
             path: "Sources/LiberttyApp",
             swiftSettings: vtSwift + probes
         ),

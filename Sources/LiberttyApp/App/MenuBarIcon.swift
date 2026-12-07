@@ -30,7 +30,7 @@ final class MenuBarIcon: NSObject, NSMenuDelegate {
     func update(waiting count: Int) {
         waiting = count
         guard let button = item?.button else { return }
-        let image = NSImage(systemSymbolName: count > 0 ? "terminal.fill" : "terminal", accessibilityDescription: "Libertty")
+        let image = LineIcons.image(count > 0 ? "terminal.fill" : "terminal", description: "Libertty")
         image?.isTemplate = true
         button.image = image
         button.imagePosition = .imageLeading
@@ -51,7 +51,7 @@ final class MenuBarIcon: NSObject, NSMenuDelegate {
             let item = NSMenuItem(title: L10n.t(title), action: #selector(run(_:)), keyEquivalent: "")
             item.target = self
             item.representedObject = Box(action)
-            item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+            item.image = LineIcons.image(symbol)
             menu.addItem(item)
             return item
         }
@@ -81,7 +81,7 @@ final class MenuBarIcon: NSObject, NSMenuDelegate {
             awake.addItem(item)
         }
         let awakeItem = NSMenuItem(title: L10n.t("Keep Mac Awake"), action: nil, keyEquivalent: "")
-        awakeItem.image = NSImage(systemSymbolName: "cup.and.saucer", accessibilityDescription: nil)
+        awakeItem.image = LineIcons.image("cup.and.saucer")
         awakeItem.submenu = awake
         menu.addItem(awakeItem)
         menu.addItem(.separator())

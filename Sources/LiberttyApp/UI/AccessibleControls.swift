@@ -19,10 +19,10 @@ extension NSView {
 }
 
 extension NSImage {
-    /// An SF Symbol named for what it does here (VoiceOver reads it on an
-    /// icon-only button), not by its look ("Up-right arrow in a square").
+    /// An icon named for what it does here (VoiceOver reads it on an icon-only
+    /// button), not by its look ("Up-right arrow in a square").
     static func symbol(_ name: String, _ description: String) -> NSImage? {
-        NSImage(systemSymbolName: name, accessibilityDescription: description)
+        LineIcons.image(name, description: description)
     }
 }
 

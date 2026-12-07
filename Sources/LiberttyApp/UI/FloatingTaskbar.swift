@@ -202,8 +202,6 @@ final class FloatingCapsule: NSView {
         layer?.shadowOpacity = 0.16
         layer?.shadowRadius = 5
         layer?.shadowOffset = CGSize(width: 0, height: -1.5)
-        glyph.symbolConfiguration = .init(pointSize: 11, weight: .medium)
-        glyph.imageScaling = .scaleNone
         letter.font = Typeface.ui(11, .semibold)
         letter.alignment = .center
         name.font = Typeface.ui(12, .medium)
@@ -228,7 +226,7 @@ final class FloatingCapsule: NSView {
 
     private func update() {
         if let symbol = entry.symbol {
-            glyph.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+            glyph.image = LineIcons.image(symbol, pointSize: 11, weight: .medium)
             glyph.isHidden = false
             letter.isHidden = true
         } else {

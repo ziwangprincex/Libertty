@@ -204,6 +204,10 @@ private final class CardView: NSView {
     /// to go by, not only a color.
     private let badge = StatusBadge()
     private let frameLayer = CALayer()
+    /// A card without a picture yet shows its icon instead, drawn at the card's own size.
+    private var showsSymbol = false
+    private var symbol = ""
+    private var drawnBox: CGFloat = 0
 
     init(card: TabOverviewView.Card, index: Int) {
         super.init(frame: .zero)
@@ -216,8 +220,8 @@ private final class CardView: NSView {
         if let cg = card.image {
             image.image = NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
         } else {
-            image.image = NSImage(systemSymbolName: card.symbol, accessibilityDescription: nil)
-            image.symbolConfiguration = .init(pointSize: 40, weight: .light)
+            showsSymbol = true
+            symbol = card.symbol
             image.contentTintColor = card.foreground.withAlphaComponent(0.45)
             image.layer?.backgroundColor = card.background.withAlphaComponent(1).cgColor
             // (In the terminal's colors too: a layer's system color would be
@@ -263,6 +267,15 @@ private final class CardView: NSView {
     override func layout() {
         super.layout()
         image.frame = imageFrame
+        if showsSymbol {
+            // A third of the card's smaller side, as the 40-point symbol was; drawn at
+            // that size (an icon drawn small and scaled up to the card would be blurry).
+            let box = LineIcons.box(for: min(imageFrame.width, imageFrame.height) * 0.26)
+            if box != drawnBox, let icon = LineIcons.image(symbol, pointSize: box * 0.75) {
+                image.image = icon
+                drawnBox = box
+            }
+        }
         // The badge just before the title, the two centered together.
         let side: CGFloat = badge.isHidden ? 0 : 13 + 5
         let words = max(0, min(ceil(title.intrinsicContentSize.width), bounds.width - side))
@@ -277,7 +290,7 @@ private final class CardView: NSView {
     }
 
     func setImage(_ cg: CGImage) {
-        image.symbolConfiguration = nil
+        showsSymbol = false
         image.contentTintColor = nil
         image.layer?.backgroundColor = nil
         image.layer?.borderWidth = 0

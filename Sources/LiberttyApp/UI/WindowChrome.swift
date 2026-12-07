@@ -94,7 +94,7 @@ final class WindowChrome {
 
     /// Unread news lights the activity button.
     func show(unread: Bool) {
-        activity.image = NSImage(systemSymbolName: unread ? "eye.circle.fill" : "eye", accessibilityDescription: L10n.t("Show Activity"))
+        activity.image = LineIcons.image(unread ? "eye.circle.fill" : "eye", pointSize: 14, description: L10n.t("Show Activity"))
         activity.contentTintColor = unread ? Accent.color : .secondaryLabelColor
         // What its light says, said.
         activity.setAccessibleLabel(L10n.t("Show Activity") + (unread ? ", " + L10n.t("new activity") : ""))
@@ -102,13 +102,14 @@ final class WindowChrome {
 
     static let buttonSize = NSSize(width: 29, height: 25)
 
-    static func button(_ symbol: String, _ tip: String, _ target: AnyObject, _ action: Selector) -> NSButton {
-        let b = NSButton(image: NSImage(systemSymbolName: symbol, accessibilityDescription: tip)!, target: target, action: action)
+    static func button(_ symbol: String, _ tip: String, _ target: AnyObject, _ action: Selector,
+                       pointSize: CGFloat = 14) -> NSButton {
+        let b = NSButton(image: LineIcons.image(symbol, pointSize: pointSize, description: tip)!, target: target, action: action)
         b.isBordered = false
         b.contentTintColor = .secondaryLabelColor
-        b.symbolConfiguration = .init(pointSize: 14, weight: .regular)
         b.toolTip = tip
         b.setAccessibleLabel(tip.components(separatedBy: " (").first)
+        LineIcons.animate(b)
         b.translatesAutoresizingMaskIntoConstraints = false
         b.widthAnchor.constraint(equalToConstant: buttonSize.width).isActive = true
         b.heightAnchor.constraint(equalToConstant: buttonSize.height).isActive = true

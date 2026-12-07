@@ -106,11 +106,11 @@ final class FloatingTerminalView: NSView, CapsuleObstacle {
     override var isFlipped: Bool { true }
 
     private static func button(_ symbol: String, _ tip: String, _ target: AnyObject, _ action: Selector) -> NSButton {
-        let b = NSButton(image: NSImage(systemSymbolName: symbol, accessibilityDescription: tip)!, target: target, action: action)
+        let b = NSButton(image: LineIcons.image(symbol, pointSize: 10.5, weight: .semibold, description: tip)!, target: target, action: action)
         b.isBordered = false
-        b.symbolConfiguration = .init(pointSize: 10.5, weight: .semibold)
         b.contentTintColor = .secondaryLabelColor
         b.toolTip = tip
+        LineIcons.animate(b)
         b.setAccessibleLabel(tip)
         b.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([

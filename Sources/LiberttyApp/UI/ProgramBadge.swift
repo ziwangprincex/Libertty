@@ -280,9 +280,7 @@ final class TileStack: NSView {
     /// is the one you read.
     private static func drawSymbol(_ name: String, in rect: NSRect, size: CGFloat, color: NSColor? = nil) {
         let color = color ?? NSColor.secondaryLabelColor
-        guard let image = NSImage(systemSymbolName: name, accessibilityDescription: nil),
-              let tinted = image.withSymbolConfiguration(.init(pointSize: size, weight: .regular))?.tinting(color)
-        else { return }
+        guard let tinted = LineIcons.image(name, pointSize: size)?.tinting(color) else { return }
         let box = tinted.size
         tinted.draw(in: NSRect(x: rect.minX, y: rect.midY - box.height / 2, width: box.width, height: box.height))
     }

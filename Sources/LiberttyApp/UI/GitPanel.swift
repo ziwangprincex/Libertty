@@ -367,7 +367,7 @@ final class GitPanelView: NSView {
 
     private func link(_ title: String, _ symbol: String, _ action: Selector) -> NSButton {
         let b = NSButton(title: title, target: self, action: action)
-        b.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+        b.image = LineIcons.image(symbol, pointSize: 12)
         b.setAccessibleLabel(title)
         b.imagePosition = .imageLeading
         b.isBordered = false
@@ -378,9 +378,9 @@ final class GitPanelView: NSView {
 
     private func iconButton(_ symbol: String, _ tip: String, _ action: Selector, _ path: String) -> NSButton {
         let b: NSButton
-        if let image = NSImage(systemSymbolName: symbol, accessibilityDescription: tip) {
+        if let image = LineIcons.image(symbol, pointSize: 12, description: tip) {
             b = NSButton(image: image, target: self, action: action)
-            b.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 12, weight: .regular)
+            LineIcons.animate(b)
         } else {
             b = NSButton(title: tip, target: self, action: action)
         }

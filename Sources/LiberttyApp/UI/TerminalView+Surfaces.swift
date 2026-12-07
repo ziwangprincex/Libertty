@@ -212,7 +212,7 @@ final class LensChip: NSButton {
         case .diagnostics: lens.result.items.contains { $0.tag == "error" } ? "exclamationmark.octagon" : "exclamationmark.triangle"
         case .search: "magnifyingglass"
         }
-        image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+        image = LineIcons.image(symbol, pointSize: 11, weight: .medium)
         imagePosition = .imageLeading
         contentTintColor = .secondaryLabelColor
         attributedTitle = NSAttributedString(string: " " + lens.result.summary + " · " + L10n.t("Open as List") + " ", attributes: [

@@ -347,7 +347,7 @@ final class InspectorViewController: NSViewController {
     }
 
     private func configureLink(_ b: NSButton, symbol: String, action: Selector) {
-        b.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+        b.image = LineIcons.image(symbol)
         // Its title says it: not its icon's look ("Document overlapping another document") before it.
         b.setAccessibleLabel(b.title)
         b.imagePosition = .imageLeading

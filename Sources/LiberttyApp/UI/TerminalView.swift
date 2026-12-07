@@ -524,11 +524,11 @@ final class TerminalView: NSView, NSTextInputClient, NSMenuItemValidation, Pendi
     }
     private var hovering = false
     private lazy var closeButton: NSButton = {
-        let b = NSButton(image: NSImage(systemSymbolName: "xmark", accessibilityDescription: L10n.t("Close Pane"))!,
+        let b = NSButton(image: LineIcons.image("xmark", pointSize: 10, weight: .semibold, description: L10n.t("Close Pane"))!,
                          target: self, action: #selector(closeButtonClicked(_:)))
         b.isBordered = false
         b.bezelStyle = .circular
-        b.symbolConfiguration = .init(pointSize: 10, weight: .semibold)
+        LineIcons.animate(b)
         b.contentTintColor = .secondaryLabelColor
         b.toolTip = TerminalWindowController.tip("Close Pane", .closeSurface)
         b.wantsLayer = true
@@ -834,7 +834,7 @@ final class TerminalView: NSView, NSTextInputClient, NSMenuItemValidation, Pendi
             item.target = self
             item.representedObject = ActionBox(action)
             if let t = keybinds.trigger(for: action) { (item.keyEquivalent, item.keyEquivalentModifierMask) = t.menuEquivalent }
-            if #available(macOS 26, *) { item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: title) }
+            if #available(macOS 26, *) { item.image = LineIcons.image(symbol, description: title) }
         }
         if let link = link(at: event) {
             let open = menu.addItem(withTitle: "Open Link", action: #selector(openLinkItem(_:)), keyEquivalent: "")
@@ -847,9 +847,9 @@ final class TerminalView: NSView, NSTextInputClient, NSMenuItemValidation, Pendi
             look.target = self
             look.representedObject = LinkBox(link)
             if #available(macOS 26, *) {
-                open.image = NSImage(systemSymbolName: "arrow.up.right.square", accessibilityDescription: nil)
-                copy.image = NSImage(systemSymbolName: "link", accessibilityDescription: nil)
-                look.image = NSImage(systemSymbolName: "eye", accessibilityDescription: nil)
+                open.image = LineIcons.image("arrow.up.right.square")
+                copy.image = LineIcons.image("link")
+                look.image = LineIcons.image("eye")
             }
             menu.addItem(.separator())
         }
@@ -2595,8 +2595,7 @@ final class PaneGrip: NSView {
         super.init(frame: frame)
         wantsLayer = true
         layer?.cornerRadius = 11
-        icon.image = NSImage(systemSymbolName: "arrow.up.and.down.and.arrow.left.and.right", accessibilityDescription: "Move Pane")
-        icon.symbolConfiguration = .init(pointSize: 9.5, weight: .semibold)
+        icon.image = LineIcons.image("arrow.up.and.down.and.arrow.left.and.right", pointSize: 9.5, weight: .semibold, description: "Move Pane")
         icon.contentTintColor = .secondaryLabelColor
         addSubview(icon)
         // Only a drag does anything here (VoiceOver moves a pane by the

@@ -38,10 +38,10 @@ final class TabStrip: NSView {
         layer?.masksToBounds = true
         card.flat = true
         addSubview(card)
-        add.image = NSImage(systemSymbolName: "plus", accessibilityDescription: L10n.t("New Tab"))
+        add.image = LineIcons.image("plus", pointSize: 12, description: L10n.t("New Tab"))
         add.isBordered = false
         add.contentTintColor = .secondaryLabelColor
-        add.symbolConfiguration = .init(pointSize: 12, weight: .regular)
+        LineIcons.animate(add)
         add.target = self
         add.action = #selector(newTab(_:))
         add.toolTip = TerminalWindowController.tip("New Tab", .newTab)
@@ -49,11 +49,10 @@ final class TabStrip: NSView {
         add.isHidden = true
         addSubview(add)
         workspace.isBordered = false
-        workspace.image = NSImage(systemSymbolName: "square.stack.3d.up", accessibilityDescription: L10n.t("Workspaces"))
+        workspace.image = LineIcons.image("square.stack.3d.up", pointSize: 11, description: L10n.t("Workspaces"))
         workspace.imagePosition = .imageLeading
         workspace.font = Typeface.ui(12.5, .medium)
         workspace.contentTintColor = .secondaryLabelColor
-        workspace.symbolConfiguration = .init(pointSize: 11, weight: .regular)
         workspace.target = self
         workspace.action = #selector(showWorkspaces(_:))
         workspace.toolTip = L10n.t("Workspaces")
@@ -373,10 +372,9 @@ private final class TabStripButton: NSView, NSTextFieldDelegate {
         title.lineBreakMode = .byTruncatingTail
         title.maximumNumberOfLines = 1
         title.usesSingleLineMode = true
-        close.image = NSImage(systemSymbolName: "xmark", accessibilityDescription: L10n.t("Close Tab"))
+        close.image = LineIcons.image("xmark", pointSize: 9, weight: .medium, description: L10n.t("Close Tab"))
         close.isBordered = false
         close.contentTintColor = .secondaryLabelColor
-        close.symbolConfiguration = .init(pointSize: 9, weight: .medium)
         close.target = self
         close.action = #selector(closeIt)
         close.toolTip = L10n.t("Close Tab")
@@ -387,8 +385,7 @@ private final class TabStripButton: NSView, NSTextFieldDelegate {
         news.fillColor = nil
         newsView.layer?.addSublayer(news)
         newsView.isHidden = true
-        mutedGlyph.image = NSImage(systemSymbolName: TabMute.symbol, accessibilityDescription: nil)
-        mutedGlyph.symbolConfiguration = .init(pointSize: 10, weight: .regular)
+        mutedGlyph.image = LineIcons.image(TabMute.symbol, pointSize: 10)
         mutedGlyph.contentTintColor = .secondaryLabelColor
         mutedGlyph.imageScaling = .scaleNone
         mutedGlyph.isHidden = true

@@ -202,7 +202,7 @@ struct PickerRow: View {
         let picker = Picker(selection: Binding(get: { selected }, set: { model.write(item.key!, $0, item: item.id) })) {
             ForEach(list, id: \.value) { option in
                 if let symbol = option.symbol {
-                    Label(option.label, systemImage: symbol).tag(option.value)
+                    Label { Text(option.label) } icon: { LineIcons.view(symbol) }.tag(option.value)
                 } else {
                     Text(option.label).tag(option.value)
                 }
@@ -640,9 +640,8 @@ struct PermissionsCard: View {
             }
             ForEach(Self.kinds) { kind in
                 HStack(spacing: 10) {
-                    Image(systemName: kind.symbol)
+                    LineIcons.view(kind.symbol, color: .secondary)
                         .frame(width: 20)
-                        .foregroundStyle(.secondary)
                         .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 1) {
                         Text(L10n.t(kind.title)).font(.system(size: 12, weight: .medium))
@@ -782,7 +781,7 @@ struct FontChooser: View {
                         if family == FontRegistry.bundledFamily { Text("bundled").foregroundStyle(.secondary) }
                         Spacer()
                         if family == current {
-                            Image(systemName: "checkmark").foregroundStyle(Color.accentColor).accessibilityLabel(L10n.t("In use"))
+                            LineIcons.view("checkmark", color: Color.accentColor, label: L10n.t("In use"))
                         }
                     }
                     .contentShape(Rectangle())
@@ -967,7 +966,7 @@ struct ShortcutsPage: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 6) {
-                Image(systemName: "magnifyingglass").foregroundStyle(.secondary).accessibilityHidden(true)
+                LineIcons.view("magnifyingglass", color: .secondary).accessibilityHidden(true)
                 TextField(L10n.t("Filter Shortcuts…"), text: $model.shortcutFilter)
                     .textFieldStyle(.plain)
                     .accessibilityLabel(L10n.t("Filter Shortcuts"))
@@ -1093,7 +1092,7 @@ struct ThemeModeSection: View {
                     + Text(model.darkIsActive == dark ? " — Active" : "").foregroundColor(.secondary).fontWeight(.regular)
                 Spacer()
                 Button { ThemeEditor.shared.show(nil) } label: {
-                    Label(L10n.t("New"), systemImage: "plus.circle")
+                    Label { Text(L10n.t("New")) } icon: { LineIcons.view("plus.circle") }
                 }
                 .buttonStyle(.borderless)
                 .fontWeight(.regular)
@@ -1265,9 +1264,7 @@ struct ProgramStateIcon: View {
         }
         ZStack {
             Circle().fill(LinearGradient(colors: [Color(color).opacity(0.85), Color(color)], startPoint: .top, endPoint: .bottom))
-            Image(systemName: symbol)
-                .font(.system(size: size * 0.45, weight: .bold))
-                .foregroundStyle(.white)
+            LineIcons.view(symbol, size: size * 0.6, color: .white)
         }
         .frame(width: size, height: size)
         .accessibilityHidden(true)
@@ -1291,7 +1288,7 @@ struct ProgramStateRow: View {
                     Text(summary).font(.system(size: 11)).foregroundStyle(.secondary)
                 }
                 Spacer()
-                Image(systemName: "chevron.right").foregroundStyle(.tertiary).accessibilityHidden(true)
+                LineIcons.view("chevron.right", size: 13, color: Color.secondary.opacity(0.5)).accessibilityHidden(true)
             }
             .contentShape(Rectangle())
         }
@@ -1381,9 +1378,7 @@ struct RemoteHostsPage: View {
             Section {
                 if hosts.isEmpty {
                     VStack(spacing: 8) {
-                        Image(systemName: "globe")
-                            .font(.system(size: 38, weight: .light))
-                            .foregroundStyle(.secondary)
+                        LineIcons.view("globe", size: 51, color: .secondary)
                             .accessibilityHidden(true)
                         Text(L10n.t("No Remote Hosts")).font(.system(size: 15, weight: .semibold))
                         Text(L10n.t("Connect to a host over ssh: its sessions run there, and keep running when the connection drops."))
@@ -1640,8 +1635,8 @@ private struct ForwardLabel: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            Image(systemName: forward.direction == .open ? "arrow.left.arrow.right" : "arrow.up.arrow.down")
-                .foregroundStyle(.secondary).frame(width: 16).accessibilityHidden(true)
+            LineIcons.view(forward.direction == .open ? "arrow.left.arrow.right" : "arrow.up.arrow.down", color: .secondary)
+                .frame(width: 16).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 1) {
                 Text(forward.title).foregroundStyle(closed ? .secondary : .primary)
                 Text(status).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
@@ -1672,7 +1667,7 @@ private struct HostRow: View {
                     Divider()
                     Button(L10n.t("Remove")) { SavedHosts.remove(destination) }
                 } label: {
-                    Image(systemName: "ellipsis")
+                    LineIcons.view("ellipsis")
                 }
                 .menuStyle(.borderlessButton)
                 .fixedSize()
@@ -1680,7 +1675,7 @@ private struct HostRow: View {
             }
         } label: {
             HStack(spacing: 8) {
-                Image(systemName: symbol).foregroundStyle(.secondary).frame(width: 16).accessibilityHidden(true)
+                LineIcons.view(symbol, color: .secondary).frame(width: 16).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(destination)
                     Text(status).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(2)

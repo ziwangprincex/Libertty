@@ -873,11 +873,11 @@ final class DocumentView: NSView, WKNavigationDelegate, WKUIDelegate, WKDownload
         return l
     }()
     private lazy var closeButton: NSButton = {
-        let b = NSButton(image: NSImage(systemSymbolName: "xmark", accessibilityDescription: L10n.t("Close Pane"))!,
+        let b = NSButton(image: LineIcons.image("xmark", pointSize: 10, weight: .semibold, description: L10n.t("Close Pane"))!,
                          target: self, action: #selector(closeButtonClicked(_:)))
         b.isBordered = false
         b.bezelStyle = .circular
-        b.symbolConfiguration = .init(pointSize: 10, weight: .semibold)
+        LineIcons.animate(b)
         b.contentTintColor = .secondaryLabelColor
         b.toolTip = "Close Pane (⌘W)"
         b.wantsLayer = true

@@ -40,11 +40,11 @@ final class HostChip {
         self.linkUp = linkUp
         if let host {
             button.title = host.destination
-            button.image = NSImage(systemSymbolName: "server.rack", accessibilityDescription: nil)
+            button.image = LineIcons.image("server.rack")
             button.toolTip = "Sessions on \(host.destination)"
         } else {
             button.title = HostChip.computerName
-            button.image = NSImage(systemSymbolName: "cpu", accessibilityDescription: nil)
+            button.image = LineIcons.image("cpu")
             button.toolTip = "This Mac"
         }
         button.sizeToFit()

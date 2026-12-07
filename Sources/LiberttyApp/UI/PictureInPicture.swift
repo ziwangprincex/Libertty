@@ -105,10 +105,10 @@ final class PictureInPicture: NSObject, NSWindowDelegate {
     }
 
     private static func button(_ symbol: String, _ tip: String, _ target: AnyObject, _ action: Selector) -> NSButton {
-        let b = NSButton(image: NSImage(systemSymbolName: symbol, accessibilityDescription: tip)!, target: target, action: action)
+        let b = NSButton(image: LineIcons.image(symbol, pointSize: 11, weight: .semibold, description: tip)!, target: target, action: action)
         b.isBordered = false
-        b.symbolConfiguration = .init(pointSize: 11, weight: .semibold)
         b.toolTip = tip
+        LineIcons.animate(b)
         return b
     }
 

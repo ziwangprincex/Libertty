@@ -144,7 +144,6 @@ final class StatusBadge: NSView {
             l.lineCap = .round
             layer?.addSublayer(l)
         }
-        image.symbolConfiguration = .init(pointSize: 11, weight: .semibold)
         image.translatesAutoresizingMaskIntoConstraints = false
         addSubview(image)
         NSLayoutConstraint.activate([image.centerXAnchor.constraint(equalTo: centerXAnchor),
@@ -181,16 +180,15 @@ final class StatusBadge: NSView {
             }
         case .symbol(let name, let color):
             image.isHidden = false
-            image.image = NSImage(systemSymbolName: name, accessibilityDescription: nil)
+            image.image = LineIcons.image(name, pointSize: 11, weight: .semibold)
             image.contentTintColor = color
         case .dot(let color):
             image.isHidden = false
-            image.image = NSImage(systemSymbolName: "circle.fill", accessibilityDescription: nil)
-            image.symbolConfiguration = .init(pointSize: 6, weight: .regular)
+            // The dot is a quarter of its box: a box of 24 holds a 6-point dot.
+            image.image = LineIcons.image("circle.fill", pointSize: 18)
             image.contentTintColor = color
             return
         }
-        image.symbolConfiguration = .init(pointSize: 11, weight: .semibold)
         needsLayout = true
     }
 
@@ -335,14 +333,14 @@ final class SidebarViewController: NSViewController {
         tabsScroll.autohidesScrollers = true
 
         // The chevron folds the file tree away (sidebar-files), as Xcode's sections do.
-        disclosure.image = NSImage(systemSymbolName: "chevron.down", accessibilityDescription: "Hide Files")
+        disclosure.image = LineIcons.image("chevron.down", pointSize: 10, weight: .semibold, description: "Hide Files")
         disclosure.isBordered = false
         disclosure.contentTintColor = .tertiaryLabelColor
-        disclosure.symbolConfiguration = .init(pointSize: 10, weight: .semibold)
         disclosure.target = self
         disclosure.action = #selector(toggleFiles(_:))
         disclosure.toolTip = "Hide Files"
-        let folderIcon = NSImageView(image: NSImage(systemSymbolName: "folder", accessibilityDescription: nil)!)
+        LineIcons.animate(disclosure)
+        let folderIcon = NSImageView(image: LineIcons.image("folder")!)
         folderIcon.contentTintColor = .secondaryLabelColor
         // A section header like "Tabs" above (Tern's sidebar groups).
         folderLabel.font = Typeface.header
@@ -386,10 +384,9 @@ final class SidebarViewController: NSViewController {
         chromeRow.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(chromeRow)
         // The foot (Rex's): filter the tabs, a new workspace, connect to a host.
-        let filterButton = WindowChrome.button("line.3.horizontal.decrease.circle", "Filter Tabs", self, #selector(toggleFilter(_:)))
-        let newWorkspace = WindowChrome.button("square.stack.3d.up.badge.automatic", "New Workspace…", self, #selector(newWorkspace(_:)))
-        let connect = WindowChrome.button("network", "Connect to Host…", self, #selector(connectToHost(_:)))
-        for b in [filterButton, newWorkspace, connect] { b.symbolConfiguration = .init(pointSize: 13, weight: .regular) }
+        let filterButton = WindowChrome.button("line.3.horizontal.decrease.circle", "Filter Tabs", self, #selector(toggleFilter(_:)), pointSize: 13)
+        let newWorkspace = WindowChrome.button("square.stack.3d.up.badge.automatic", "New Workspace…", self, #selector(newWorkspace(_:)), pointSize: 13)
+        let connect = WindowChrome.button("network", "Connect to Host…", self, #selector(connectToHost(_:)), pointSize: 13)
         foot.addArrangedSubview(filterButton)
         foot.addArrangedSubview(NSView())
         foot.addArrangedSubview(newWorkspace)
@@ -815,11 +812,11 @@ final class SidebarViewController: NSViewController {
     }
 
     static func iconButton(_ symbol: String, _ tip: String, target: AnyObject, action: Selector) -> NSButton {
-        let b = NSButton(image: NSImage(systemSymbolName: symbol, accessibilityDescription: tip)!, target: target, action: action)
+        let b = NSButton(image: LineIcons.image(symbol, pointSize: 12, description: tip)!, target: target, action: action)
         b.isBordered = false
         b.contentTintColor = .secondaryLabelColor
         b.toolTip = tip
-        b.symbolConfiguration = .init(pointSize: 12, weight: .regular)
+        LineIcons.animate(b)
         return b
     }
 
@@ -1195,8 +1192,8 @@ final class SidebarViewController: NSViewController {
         // Rex's sidebar is tabs only: with the files off, not even their row.
         filesRowView?.isHidden = !shown
         tabsCapWithFiles.isActive = shown && tabsShown
-        disclosure.image = NSImage(systemSymbolName: shown ? "chevron.down" : "chevron.right",
-                                   accessibilityDescription: shown ? "Hide Files" : "Show Files")
+        disclosure.image = LineIcons.image(shown ? "chevron.down" : "chevron.right", pointSize: 10, weight: .semibold,
+                                           description: shown ? "Hide Files" : "Show Files")
         disclosure.toolTip = shown ? "Hide Files" : "Show Files"
     }
 
@@ -1560,10 +1557,9 @@ private final class TabCell: NSTableCellView, NSTextFieldDelegate {
         title.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         shortcut.font = Typeface.hint
         shortcut.textColor = .tertiaryLabelColor
-        close.image = NSImage(systemSymbolName: "xmark", accessibilityDescription: "Close Tab")
+        close.image = LineIcons.image("xmark", pointSize: 10, weight: .medium, description: "Close Tab")
         close.isBordered = false
         close.contentTintColor = .secondaryLabelColor
-        close.symbolConfiguration = .init(pointSize: 10, weight: .medium)
         close.isHidden = true
         close.toolTip = "Close Tab"
         newsView.wantsLayer = true
@@ -1586,9 +1582,8 @@ private final class TabCell: NSTableCellView, NSTextFieldDelegate {
         subtitle.isHidden = true
         paneCount.isBordered = false
         paneCount.font = Typeface.secondary
-        paneCount.image = NSImage(systemSymbolName: "rectangle.split.2x1", accessibilityDescription: "Panes")
+        paneCount.image = LineIcons.image("rectangle.split.2x1", pointSize: 9, description: "Panes")
         paneCount.imagePosition = .imageLeading
-        paneCount.symbolConfiguration = .init(pointSize: 9, weight: .regular)
         paneCount.contentTintColor = Ink.secondary
         paneCount.toolTip = L10n.t("List this tab's panes")
         paneCount.target = self
@@ -1596,8 +1591,7 @@ private final class TabCell: NSTableCellView, NSTextFieldDelegate {
         paneCount.isHidden = true
         paneCount.setContentHuggingPriority(.required, for: .horizontal)
         paneCount.setContentCompressionResistancePriority(.required, for: .horizontal)
-        mutedGlyph.image = NSImage(systemSymbolName: TabMute.symbol, accessibilityDescription: nil)
-        mutedGlyph.symbolConfiguration = .init(pointSize: 10, weight: .regular)
+        mutedGlyph.image = LineIcons.image(TabMute.symbol, pointSize: 10)
         mutedGlyph.contentTintColor = Ink.secondary
         mutedGlyph.imageScaling = .scaleNone
         // Said as the row is read: "server, muted".
@@ -1654,7 +1648,7 @@ private final class TabCell: NSTableCellView, NSTextFieldDelegate {
             item.target = self
             item.representedObject = [pane.id, choice.rawValue]
             item.state = pane.focused && choice == .focus ? .on : .off
-            item.image = NSImage(systemSymbolName: Self.symbol(for: pane.status), accessibilityDescription: nil)
+            item.image = LineIcons.image(Self.symbol(for: pane.status))
             return item
         }
         for pane in panes {
@@ -1978,7 +1972,6 @@ private final class GroupHeaderCell: NSTableCellView {
         identifier = Self.identifier
         chevron.isBordered = false
         chevron.contentTintColor = Ink.control
-        chevron.symbolConfiguration = .init(pointSize: 9, weight: .semibold)
         chevron.target = self
         chevron.action = #selector(toggle(_:))
         name.font = Typeface.ui(11.5, .semibold)
@@ -1989,12 +1982,12 @@ private final class GroupHeaderCell: NSTableCellView {
         count.textColor = Ink.secondary
         count.setContentHuggingPriority(.required, for: .horizontal)
         count.setContentCompressionResistancePriority(.required, for: .horizontal)
-        add.image = NSImage(systemSymbolName: "plus", accessibilityDescription: nil)
+        add.image = LineIcons.image("plus", pointSize: 11)
         add.isBordered = false
         add.contentTintColor = Ink.control
-        add.symbolConfiguration = .init(pointSize: 11, weight: .regular)
         add.target = self
         add.action = #selector(addTab(_:))
+        for b in [chevron, add] { LineIcons.animate(b) }
         for v in [chevron, name, count, add] {
             v.translatesAutoresizingMaskIntoConstraints = false
             addSubview(v)
@@ -2038,7 +2031,7 @@ private final class GroupHeaderCell: NSTableCellView {
         name.toolTip = group.project.map { group.host == nil ? ($0 as NSString).abbreviatingWithTildeInPath : $0 } ?? group.host
         count.stringValue = String(group.tabs.count)
         let fold = Self.say(folded ? "Expand %@" : "Collapse %@", group.title)
-        chevron.image = NSImage(systemSymbolName: folded ? "chevron.right" : "chevron.down", accessibilityDescription: fold)
+        chevron.image = LineIcons.image(folded ? "chevron.right" : "chevron.down", pointSize: 9, weight: .semibold, description: fold)
         chevron.toolTip = fold
         chevron.setAccessibleLabel(fold)
         let new = Self.say("New Tab in %@", group.title)
@@ -2065,9 +2058,8 @@ private final class ElsewhereCell: NSTableCellView {
     init() {
         super.init(frame: .zero)
         identifier = Self.identifier
-        icon.image = NSImage(systemSymbolName: "rectangle.dashed", accessibilityDescription: nil)
+        icon.image = LineIcons.image("rectangle.dashed", pointSize: 12)
         icon.contentTintColor = .tertiaryLabelColor
-        icon.symbolConfiguration = .init(pointSize: 12, weight: .regular)
         icon.hideFromAccessibility()
         for field in [title, subtitle] {
             field.lineBreakMode = .byTruncatingTail
@@ -2482,7 +2474,7 @@ final class FileTreeView: NSScrollView, NSOutlineViewDataSource, NSOutlineViewDe
         }()
         cell.textField?.stringValue = node.name
         cell.textField?.textColor = Self.nameColor(for: node, gitMarks: gitMarks)
-        cell.imageView?.image = NSImage(systemSymbolName: Self.symbol(for: node), accessibilityDescription: nil)
+        cell.imageView?.image = LineIcons.image(Self.symbol(for: node))
         cell.imageView?.contentTintColor = .secondaryLabelColor
         cell.toolTip = (node.url.path as NSString).abbreviatingWithTildeInPath
         return cell
@@ -2910,9 +2902,8 @@ final class TabFilterField: NSView, NSTextFieldDelegate {
         wantsLayer = true
         layer?.cornerRadius = Radius.control
         layer?.cornerCurve = .continuous
-        let icon = NSImageView(image: NSImage(systemSymbolName: "magnifyingglass", accessibilityDescription: nil)!)
+        let icon = NSImageView(image: LineIcons.image("magnifyingglass", pointSize: 11)!)
         icon.contentTintColor = .tertiaryLabelColor
-        icon.symbolConfiguration = .init(pointSize: 11, weight: .regular)
         field.font = Typeface.row
         field.isBordered = false
         field.drawsBackground = false
@@ -2921,9 +2912,9 @@ final class TabFilterField: NSView, NSTextFieldDelegate {
         field.cell?.usesSingleLineMode = true
         field.setAccessibilityLabel("Filter tabs")
         activityButton.isBordered = false
-        activityButton.symbolConfiguration = .init(pointSize: 12, weight: .regular)
         activityButton.target = self
         activityButton.action = #selector(showActivityMenu(_:))
+        LineIcons.animate(activityButton)
         for v in [icon, field, activityButton] {
             v.translatesAutoresizingMaskIntoConstraints = false
             addSubview(v)
@@ -2946,7 +2937,7 @@ final class TabFilterField: NSView, NSTextFieldDelegate {
         self.activity = activity
         let filtering = activity != .all
         let symbol = filtering ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle"
-        activityButton.image = NSImage(systemSymbolName: symbol, accessibilityDescription: L10n.t("Show Tabs"))
+        activityButton.image = LineIcons.image(symbol, pointSize: 12, description: L10n.t("Show Tabs"))
         activityButton.contentTintColor = filtering ? .labelColor : .tertiaryLabelColor
         activityButton.toolTip = filtering ? String(format: L10n.t("Showing: %@"), activity.title) : L10n.t("Show Tabs by Activity")
         field.placeholderAttributedString = NSAttributedString(string: activity.placeholder, attributes: [

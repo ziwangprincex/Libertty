@@ -273,7 +273,7 @@ final class CommandPalette: NSObject, NSTextFieldDelegate, NSTableViewDataSource
             field.placeholderString = prompt.placeholder.isEmpty ? L10n.t("Type your answer") : prompt.placeholder
             field.stringValue = prompt.value
             // A line to write (a secret), not a list to search.
-            searchIcon.image = NSImage(systemSymbolName: prompt.secure ? "key" : "character.cursor.ibeam", accessibilityDescription: nil)
+            searchIcon.image = LineIcons.image(prompt.secure ? "key" : "character.cursor.ibeam", pointSize: 15)
         case .pick:
             field.placeholderString = L10n.t(prompt.allowOther ? "Type to narrow the list, or your own answer" : "Type to narrow the list")
         }
@@ -1146,8 +1146,7 @@ final class CommandPalette: NSObject, NSTextFieldDelegate, NSTableViewDataSource
         panel.hasShadow = true
         panel.delegate = self
 
-        searchIcon.image = NSImage(systemSymbolName: "magnifyingglass", accessibilityDescription: nil)
-        searchIcon.symbolConfiguration = .init(pointSize: 15, weight: .regular)
+        searchIcon.image = LineIcons.image("magnifyingglass", pointSize: 15)
         searchIcon.contentTintColor = .secondaryLabelColor
         searchIcon.hideFromAccessibility()
         effect.addSubview(searchIcon)
@@ -1766,7 +1765,6 @@ private final class PaletteCell: NSTableCellView {
     init() {
         super.init(frame: .zero)
         identifier = Self.identifier
-        icon.symbolConfiguration = .init(pointSize: 13, weight: .regular)
         icon.contentTintColor = .secondaryLabelColor
         title.font = Typeface.row
         title.lineBreakMode = .byTruncatingTail
@@ -1844,7 +1842,7 @@ private final class PaletteCell: NSTableCellView {
     /// script's any-of-these), whether this row wears one or not.
     func show(_ item: CommandPalette.Item, dim: Bool = false, marks: Bool = false) {
         let mark = marks && Self.marks.contains(item.symbol)
-        icon.image = mark ? NSImage(systemSymbolName: item.symbol, accessibilityDescription: nil) : nil
+        icon.image = mark ? LineIcons.image(item.symbol, pointSize: 13) : nil
         icon.isHidden = !mark
         titleLeading.constant = Self.textInset + (marks ? Self.markWidth + Self.markGap : 0)
         title.font = item.font ?? Typeface.row

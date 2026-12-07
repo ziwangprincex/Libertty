@@ -169,7 +169,7 @@ struct WelcomeView: View {
                  detail: "Installs Libertty's skill and status hooks for Claude Code, Codex and the other agents on this Mac "
                     + "(libertty +agent-setup), so they can open panes, read them and tell you when they need you.") {
                 if model.agents == .installed {
-                    Label(L10n.t("Set up"), systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                    Label { Text(L10n.t("Set up")) } icon: { LineIcons.view("checkmark.circle.fill", color: .green) }
                 } else {
                     Button(L10n.t("Set Up…")) { model.setAgents(true, in: WelcomeWindowController.shared.window) }
                         .disabled(model.agents == .busy || model.agents == .unknown)
@@ -196,10 +196,8 @@ struct WelcomeView: View {
 
     private func step(symbol: String, title: String, detail: String, @ViewBuilder action: () -> some View) -> some View {
         HStack(alignment: .top, spacing: 12) {
-            Image(systemName: symbol)
-                .font(.system(size: 16))
+            LineIcons.view(symbol, size: 21, color: Color.accentColor)
                 .frame(width: 24)
-                .foregroundStyle(Color.accentColor)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
                 Text(L10n.t(title)).font(.system(size: 13, weight: .medium))

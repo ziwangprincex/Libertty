@@ -55,9 +55,10 @@ final class SurfaceView: NSView, NSTableViewDataSource, NSTableViewDelegate, NST
         scroll.borderType = .noBorder
         addSubview(scroll)
         if !surface.spec.isInline {
-            let close = NSButton(image: NSImage(systemSymbolName: "xmark", accessibilityDescription: L10n.t("Close"))!,
+            let close = NSButton(image: LineIcons.image("xmark", description: L10n.t("Close"))!,
                                  target: self, action: #selector(closeTapped))
             close.isBordered = false
+            LineIcons.animate(close)
             close.contentTintColor = .secondaryLabelColor
             close.setAccessibleLabel(L10n.t("Close"))
             addSubview(close)

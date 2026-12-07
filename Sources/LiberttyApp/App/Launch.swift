@@ -21,6 +21,7 @@ public enum Launch {
         }
         #endif
         FontWarmup.start()
+        LineIcons.prepare()
         let app = NSApplication.shared
         let delegate = AppDelegate()
         app.delegate = delegate

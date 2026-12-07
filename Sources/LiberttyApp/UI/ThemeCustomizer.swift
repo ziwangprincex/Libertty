@@ -50,13 +50,8 @@ struct ThemeCustomizerView: View {
     private func header(_ look: CustomizerLook) -> some View {
         HStack(spacing: 14) {
             ZStack(alignment: .bottomTrailing) {
-                Image(systemName: "paintpalette")
-                    .font(.system(size: 25, weight: .regular))
-                    .foregroundStyle(look.secondary)
-                Image(systemName: "plus.circle.fill")
-                    .font(.system(size: 12, weight: .bold))
-                    .symbolRenderingMode(.palette)
-                    .foregroundStyle(look.canvas, look.text)
+                LineIcons.view("paintpalette", size: 33, color: look.secondary)
+                LineIcons.view("plus.circle.fill", size: 16, color: look.text)
                     .background(Circle().fill(look.canvas).padding(-1.5))
                     .offset(x: 4, y: 3)
             }
@@ -68,7 +63,7 @@ struct ThemeCustomizerView: View {
                 .onSubmit { model.status = "" }
             Spacer(minLength: 12)
             HStack(spacing: 5) {
-                Image(systemName: model.theme.isDark ? "moon.fill" : "sun.max.fill").accessibilityHidden(true)
+                LineIcons.view(model.theme.isDark ? "moon.fill" : "sun.max.fill", color: look.secondary).accessibilityHidden(true)
                 Text(model.theme.isDark ? "Dark Theme" : "Light Theme")
             }
             .font(.system(size: 12, weight: .medium))
@@ -182,8 +177,7 @@ struct ThemeCustomizerView: View {
                             withAnimation(.easeInOut(duration: 0.2)) { model.showExtended.toggle() }
                         } label: {
                             HStack(spacing: 6) {
-                                Image(systemName: "chevron.right")
-                                    .font(.system(size: 10, weight: .semibold))
+                                LineIcons.view("chevron.right", size: 13, color: look.secondary)
                                     .rotationEffect(.degrees(model.showExtended ? 90 : 0))
                                     .accessibilityHidden(true)
                                 Text(model.showExtended ? "Hide extended palette" : "Show extended palette")
@@ -453,7 +447,7 @@ private struct MoreMenu: View, Equatable {
             Button("Import…") { editor.importTheme() }
             Button("Delete Theme…") { editor.deleteTheme() }.disabled(!isOwn)
         } label: {
-            Image(systemName: "ellipsis.circle").font(.system(size: 15))
+            LineIcons.view("ellipsis.circle", size: 20, color: .secondary)
         }
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)

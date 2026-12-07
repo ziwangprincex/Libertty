@@ -269,7 +269,7 @@ final class FindBar: NSVisualEffectView, NSTextFieldDelegate {
         layer?.borderColor = NSColor.separatorColor.cgColor
         shadow = NSShadow()
 
-        let icon = NSImageView(image: NSImage(systemSymbolName: "magnifyingglass", accessibilityDescription: nil)!)
+        let icon = NSImageView(image: LineIcons.image("magnifyingglass")!)
         icon.contentTintColor = .secondaryLabelColor
         icon.hideFromAccessibility()
         field.placeholderString = "Find in scrollback"
@@ -285,12 +285,13 @@ final class FindBar: NSVisualEffectView, NSTextFieldDelegate {
 
         func button(_ symbol: String, _ name: String, _ more: String, _ action: Selector) -> NSButton {
             let label = L10n.t(name)
-            let b = NSButton(image: NSImage(systemSymbolName: symbol, accessibilityDescription: label)!, target: self, action: action)
+            let b = NSButton(image: LineIcons.image(symbol, description: label)!, target: self, action: action)
             b.isBordered = false
             b.contentTintColor = .secondaryLabelColor
             b.toolTip = label + " " + more
             // Its name; the shortcut is in its tip.
             b.setAccessibleLabel(label)
+            LineIcons.animate(b)
             return b
         }
         let stack = NSStackView(views: [

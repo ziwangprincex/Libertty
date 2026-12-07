@@ -25,6 +25,11 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
+== Kubai Icons (the interface's icons), Copyright (c) Kubai087 and the Kubai Icons contributors ==
+https://icons.kubai.design — github.com/kubai087/kubai-icons-swift 0.21.1, the line style
+(Sources/KubaiIcons, data in kubai-icons/line.json.deflate). MIT License; the licence text
+is in Sources/KubaiIcons/LICENSE.
+
 == JetBrains Mono, patched with Nerd Fonts symbols (bundled font) ==
 SIL Open Font License 1.1 (see Fonts/OFL.txt)
 

@@ -71,7 +71,6 @@ final class PaneHeader: NSView {
     override init(frame: NSRect) {
         super.init(frame: frame)
         wantsLayer = true
-        glyph.symbolConfiguration = .init(pointSize: 12, weight: .medium)
         name.font = Typeface.ui(13, .medium)
         name.lineBreakMode = .byTruncatingTail
         detail.font = Typeface.ui(13)
@@ -81,9 +80,8 @@ final class PaneHeader: NSView {
         size.isHidden = true  // Rex shows no size; the probe still reads it
         branch.isBordered = false
         branch.font = Typeface.ui(12)
-        branch.image = NSImage(systemSymbolName: "arrow.triangle.branch", accessibilityDescription: "Branch")
+        branch.image = LineIcons.image("arrow.triangle.branch", pointSize: 10, description: "Branch")
         branch.imagePosition = .imageLeading
-        branch.symbolConfiguration = .init(pointSize: 10, weight: .regular)
         branch.lineBreakMode = .byTruncatingMiddle
         branch.toolTip = L10n.t("Show the changes")
         branch.target = self
@@ -137,10 +135,10 @@ final class PaneHeader: NSView {
 
     private static func button(_ symbol: String, _ english: String) -> NSButton {
         let tip = L10n.t(english)
-        let b = NSButton(image: NSImage(systemSymbolName: symbol, accessibilityDescription: tip)!, target: nil, action: nil)
+        let b = NSButton(image: LineIcons.image(symbol, pointSize: 12, description: tip)!, target: nil, action: nil)
         b.isBordered = false
-        b.symbolConfiguration = .init(pointSize: 12, weight: .regular)
         b.toolTip = tip
+        LineIcons.animate(b)
         b.widthAnchor.constraint(equalToConstant: 22).isActive = true
         b.heightAnchor.constraint(equalToConstant: 22).isActive = true
         return b
@@ -148,8 +146,8 @@ final class PaneHeader: NSView {
 
     private func update() {
         guard let info else { return }
-        glyph.image = NSImage(systemSymbolName: info.floats ? "apple.terminal" : "doc.text",
-                              accessibilityDescription: L10n.t(info.floats ? "Terminal" : "Document"))
+        glyph.image = LineIcons.image(info.floats ? "apple.terminal" : "doc.text", pointSize: 12, weight: .medium,
+                                      description: L10n.t(info.floats ? "Terminal" : "Document"))
         setAccessibilityLabel(L10n.t("Pane") + ", " + info.name)
         name.stringValue = info.name
         detail.stringValue = info.detail

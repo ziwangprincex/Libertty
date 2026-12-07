@@ -589,7 +589,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     func menuNeedsUpdate(_ menu: NSMenu) {
         if let pending = menuSymbols.removeValue(forKey: ObjectIdentifier(menu)) {
             for (item, symbol, title) in pending.items {
-                item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: title)
+                item.image = LineIcons.image(symbol, description: title)
             }
         }
         guard menu.title == Self.movePaneMenuTitle else { return }
@@ -1179,7 +1179,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         let findParent = edit.addItem(withTitle: "Find", action: nil, keyEquivalent: "")
         findParent.submenu = find
         if #available(macOS 26, *) {
-            findParent.image = NSImage(systemSymbolName: "text.page.badge.magnifyingglass", accessibilityDescription: "Find")
+            findParent.image = LineIcons.image("text.page.badge.magnifyingglass", description: "Find")
         }
         item("Find...", .startSearch, symbol: "magnifyingglass", in: find)
         item("Find Next", .navigateSearch(next: true), in: find)
@@ -1207,7 +1207,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         let customizeItem = view.addItem(withTitle: L10n.t("Customize View"), action: nil, keyEquivalent: "")
         customizeItem.submenu = customize
         if #available(macOS 26, *) {
-            customizeItem.image = NSImage(systemSymbolName: "slider.horizontal.3", accessibilityDescription: "Customize View")
+            customizeItem.image = LineIcons.image("slider.horizontal.3", description: "Customize View")
         }
         for (title, key) in [("Color Scheme", "window-theme"), ("Tab Style", "tab-bar"), ("Pane Style", "pane-style"),
                              ("Interface Style", "interface-style")] {

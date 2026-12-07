@@ -98,11 +98,11 @@ struct SettingsView: View {
                 .toolbar {
                     ToolbarItem(placement: .navigation) {
                         ControlGroup {
-                            Button { model.goBack() } label: { Image(systemName: "chevron.left") }
+                            Button { model.goBack() } label: { LineIcons.view("chevron.left", size: 15) }
                                 .disabled(!model.canGoBack)
                                 .help(L10n.t("Go to the previous Settings page"))
                                 .accessibilityLabel(L10n.t("Back"))
-                            Button { model.goForward() } label: { Image(systemName: "chevron.right") }
+                            Button { model.goForward() } label: { LineIcons.view("chevron.right", size: 15) }
                                 .disabled(!model.canGoForward)
                                 .help(L10n.t("Go to the next Settings page"))
                                 .accessibilityLabel(L10n.t("Forward"))
@@ -210,71 +210,15 @@ struct SidebarPageRow: View {
     }
 }
 
-/// A page's icon: Libertty's own picture of it (`FeatureIcon`), else, as Rex draws
-/// its own, a symbol on a rounded square of color.
+/// A page's icon: the line icon for its symbol (`LineIcons`).
 struct SettingsIcon: View {
     let page: SettingsPage
     var size: CGFloat = 22
 
     var body: some View {
-        if let image = FeatureIcon.image(for: page) {
-            // The picture keeps room for its shadow round the icon: it spills past the frame.
-            Image(nsImage: image)
-                .resizable()
-                .interpolation(.high)
-                .frame(width: size * FeatureIcon.bleed, height: size * FeatureIcon.bleed)
-                .frame(width: size, height: size)
-                .accessibilityHidden(true)
-        } else {
-            tile
-        }
-    }
-
-    private var tile: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: size * 0.26, style: .continuous)
-                .fill(LinearGradient(colors: colors, startPoint: .top, endPoint: .bottom))
-            RoundedRectangle(cornerRadius: size * 0.26, style: .continuous)
-                .strokeBorder(.white.opacity(0.12), lineWidth: 0.5)
-            switch page {
-            case .interface:
-                VStack(spacing: size * 0.08) {
-                    HStack(spacing: size * 0.07) {
-                        ForEach([Color.red, .yellow, .green], id: \.self) { Circle().fill($0).frame(width: size * 0.16) }
-                    }
-                    HStack(spacing: size * 0.08) {
-                        RoundedRectangle(cornerRadius: 1.5).fill(.white.opacity(0.85))
-                        RoundedRectangle(cornerRadius: 1.5).fill(.white.opacity(0.85))
-                    }
-                    .frame(width: size * 0.62, height: size * 0.32)
-                }
-            case .terminal:
-                Text(">_")
-                    .font(.system(size: size * 0.5, weight: .bold, design: .monospaced))
-                    .foregroundStyle(Color(red: 0.36, green: 0.88, blue: 0.5))
-            default:
-                Image(systemName: page.symbol)
-                    .font(.system(size: size * 0.55, weight: .semibold))
-                    .foregroundStyle(.white)
-            }
-        }
-        .frame(width: size, height: size)
-        .accessibilityHidden(true)
-    }
-
-    private var colors: [Color] {
-        func c(_ hex: UInt32) -> Color { Color(RGB(hex: hex)) }
-        switch page {
-        case .liberttyd: return [c(0x5e5ce6), c(0x3634a3)]
-        case .interface: return [c(0x3a3a3c), c(0x1c1c1e)]
-        case .themes: return [c(0xff6482), c(0xffb340), c(0x30d158), c(0x40c8e0)]
-        case .terminal: return [c(0x2c2c2e), c(0x161618)]
-        case .shortcuts: return [c(0x98989d), c(0x636366)]
-        case .integrations: return [c(0xbf5af2), c(0xff375f)]
-        case .notifications: return [c(0xff6961), c(0xff3b30)]
-        case .remoteHosts: return [c(0xc77dff), c(0x8944ab)]
-        case .advanced: return [c(0xaeaeb2), c(0x6c6c70)]
-        }
+        LineIcons.view(page.symbol, size: size)
+            .frame(width: size, height: size)
+            .accessibilityHidden(true)
     }
 }
 

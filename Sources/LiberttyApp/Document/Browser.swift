@@ -82,11 +82,11 @@ final class BrowserBar: NSView, NSTextFieldDelegate {
     private var progressWidth: NSLayoutConstraint!
 
     private static func button(_ symbol: String, _ tip: String) -> NSButton {
-        let b = NSButton(image: NSImage(systemSymbolName: symbol, accessibilityDescription: tip)!, target: nil, action: nil)
+        let b = NSButton(image: LineIcons.image(symbol, pointSize: 12, description: tip)!, target: nil, action: nil)
         b.isBordered = false
         b.contentTintColor = .secondaryLabelColor
-        b.symbolConfiguration = .init(pointSize: 12, weight: .regular)
         b.toolTip = tip
+        LineIcons.animate(b)
         b.widthAnchor.constraint(equalToConstant: 26).isActive = true
         b.heightAnchor.constraint(equalToConstant: 24).isActive = true
         return b
@@ -115,7 +115,7 @@ final class BrowserBar: NSView, NSTextFieldDelegate {
         back.isEnabled = canGoBack
         forward.isEnabled = canGoForward
         self.loading = loading
-        reload.image = NSImage(systemSymbolName: loading ? "xmark" : "arrow.clockwise", accessibilityDescription: loading ? "Stop" : "Reload")
+        reload.image = LineIcons.image(loading ? "xmark" : "arrow.clockwise", pointSize: 12, description: loading ? "Stop" : "Reload")
         reload.toolTip = loading ? "Stop" : "Reload"
         progressWidth.constant = loading ? max(8, bounds.width * value) : 0
         self.progress.isHidden = !loading
