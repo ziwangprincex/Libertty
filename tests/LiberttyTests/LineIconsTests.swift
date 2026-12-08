@@ -119,6 +119,20 @@ import Testing
         #expect(LineIcons.picture(of: NSImage(systemSymbolName: "xmark", accessibilityDescription: nil)) == nil)
     }
 
+    @Test func aMotionFollowsItsButtonWhenTheButtonIsLaidOutAgain() throws {
+        // A button whose size arrives after its pointer does (a titlebar's,
+        // a pane header's) used to keep the motion where the picture had
+        // been, or off the stage altogether.
+        let (window, button, stage) = try stagedButton(LineIcons.image("eye", pointSize: 13))
+        enter(.mouseEntered, stage)
+        let host = try #require(stage.subviews.first)
+        button.frame = NSRect(x: 10, y: 10, width: 64, height: 44)
+        window.contentView?.layoutSubtreeIfNeeded()
+        let rect = try #require((button.cell as? NSButtonCell)?.imageRect(forBounds: button.bounds))
+        #expect(abs(host.frame.midX - rect.midX) < 1 && abs(host.frame.midY - rect.midY) < 1,
+                "motion at \(host.frame.midX),\(host.frame.midY), picture at \(rect.midX),\(rect.midY)")
+    }
+
     @Test func aButtonPlaysItsIconWhileThePointerIsOnIt() throws {
         let (_, button, stage) = try stagedButton(LineIcons.image("arrow.clockwise", pointSize: 12))
         let still = try #require(button.image)

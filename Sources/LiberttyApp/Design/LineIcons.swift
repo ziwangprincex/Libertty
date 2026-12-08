@@ -120,6 +120,43 @@ enum LineIcons {
         @available(*, unavailable)
         required init?(coder: NSCoder) { fatalError() }
 
+        /// The button's own size, always, and not the size it had when the
+        /// stage was made: a button laid out afterwards (a titlebar's, a pane
+        /// header's) left the stage short, and the motion drawn in it sat
+        /// where the picture used to be — or off it, when the stage was still
+        /// empty. (Pinned once it has the button to be pinned to.)
+        override func viewDidMoveToSuperview() {
+            super.viewDidMoveToSuperview()
+            guard let button, superview === button, !pinned else { return }
+            pinned = true
+            translatesAutoresizingMaskIntoConstraints = false
+            NSLayoutConstraint.activate([
+                leadingAnchor.constraint(equalTo: button.leadingAnchor),
+                trailingAnchor.constraint(equalTo: button.trailingAnchor),
+                topAnchor.constraint(equalTo: button.topAnchor),
+                bottomAnchor.constraint(equalTo: button.bottomAnchor),
+            ])
+        }
+
+        private var pinned = false
+
+        /// The box the motion is drawn in (the still picture's).
+        private var box: CGFloat = 0
+
+        /// The motion sits where the button's cell puts its picture now, which
+        /// isn't always where it was when the pointer arrived: a button that
+        /// was still being laid out then moves its picture under it.
+        override func layout() {
+            super.layout()
+            placeHost()
+        }
+
+        private func placeHost() {
+            guard let host, let button, box > 0 else { return }
+            let rect = (button.cell as? NSButtonCell)?.imageRect(forBounds: button.bounds) ?? button.bounds
+            host.frame = NSRect(x: rect.midX - box / 2, y: rect.midY - box / 2, width: box, height: box)
+        }
+
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
         override func viewDidMoveToWindow() {
@@ -186,14 +223,17 @@ enum LineIcons {
                 self.host = host
                 self.model = model
             }
-            // Over the picture, where the button's cell puts it.
-            let rect = (button.cell as? NSButtonCell)?.imageRect(forBounds: button.bounds) ?? button.bounds
-            host?.frame = NSRect(x: rect.midX - picture.box / 2, y: rect.midY - picture.box / 2, width: picture.box, height: picture.box)
+            // Over the picture, where the button's cell puts it — and again
+            // whenever the button lays itself out (see `placeHost`).
+            box = picture.box
+            placeHost()
+            needsLayout = true
             if watch == nil {
                 let timer = Timer(timeInterval: 0.2, repeats: true) { [weak self] _ in
                     guard let self else { return }
                     guard let button = self.button, button.window != nil, !button.isHidden else { return self.dismiss(force: true) }
                     if button.image !== self.blank { self.show() }
+                    self.placeHost()
                 }
                 RunLoop.main.add(timer, forMode: .common)
                 watch = timer
