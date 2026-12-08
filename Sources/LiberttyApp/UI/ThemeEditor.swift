@@ -41,6 +41,7 @@ final class ThemeEditor: NSObject, NSWindowDelegate {
             // Its size first (SwiftUI's), so it's centered as it will be.
             window.layoutIfNeeded()
             window.center()
+            keepOnScreen()
         }
         // A probe's: off every screen, as its windows are.
         if Probe.running {
@@ -54,6 +55,9 @@ final class ThemeEditor: NSObject, NSWindowDelegate {
         }
         Probe.activateApp()
         window.makeKeyAndOrderFront(nil)
+        // SwiftUI can settle its height a tick after it's shown, without a
+        // resize this window's delegate hears about.
+        DispatchQueue.main.async { [weak self] in self?.keepOnScreen() }
         // Not the name, all of it selected: a key typed would replace it.
         window.makeFirstResponder(nil)
         schedulePreview()
@@ -119,6 +123,15 @@ final class ThemeEditor: NSObject, NSWindowDelegate {
     /// measured): grown past the screen's bottom, it moves up, so Save &
     /// Apply is never under the Dock.
     func windowDidResize(_ notification: Notification) {
+        keepOnScreen()
+    }
+
+    /// Inside the screen's visible part (above the Dock, under the menu bar).
+    /// Called when it's shown as well as when it resizes: a window SwiftUI
+    /// sized before it appeared is placed by nothing else, and one put at the
+    /// bottom by the window server's cascade is as far under the Dock as a
+    /// grown one.
+    func keepOnScreen() {
         guard !Probe.running, let window, let visible = window.screen?.visibleFrame else { return }
         var frame = window.frame
         guard frame.minY < visible.minY || frame.maxY > visible.maxY else { return }

@@ -144,6 +144,7 @@ func pressMenu(_ title: String) -> Bool {
 /// and asking once isn't always enough.
 func front(until ready: () -> Bool = { true }) {
     for _ in 0..<8 {
+        app.activate()
         AXUIElementSetAttributeValue(ax, kAXFrontmostAttribute as CFString, kCFBooleanTrue)
         wait(0.9)
         if app.isActive, ready() { return }
@@ -171,12 +172,21 @@ func mainWindow() -> Shown? {
         .max { $0.frame.width < $1.frame.width }
 }
 
-/// The screen's visible part, in window-list coordinates (top-left origin).
-let visible: CGRect = {
-    let screen = NSScreen.screens.first!
-    let v = screen.visibleFrame, full = screen.frame
-    return CGRect(x: v.minX, y: full.height - v.maxY, width: v.width, height: v.height)
-}()
+/// The screen a window is on, its visible part in window-list coordinates
+/// (top-left origin). With more than one display the window is judged against
+/// its own screen: a second display's visible part is its own, and a window at
+/// the bottom of one is not under the Dock of the other.
+func visiblePart(of frame: CGRect) -> CGRect {
+    let main = NSScreen.screens.first!
+    // AppKit's origin is the main display's bottom-left; the window list's is
+    // its top-left, and the displays hang from that by their own heights.
+    func inWindowList(_ r: CGRect) -> CGRect {
+        CGRect(x: r.minX, y: main.frame.height - r.maxY, width: r.width, height: r.height)
+    }
+    let screen = NSScreen.screens.first { inWindowList($0.frame).contains(CGPoint(x: frame.midX, y: frame.midY)) }
+        ?? main
+    return inWindowList(screen.visibleFrame)
+}
 
 func check(_ ok: Bool, _ what: String, into notes: inout [String]) {
     print(ok ? "ok    screen-check \(what)" : "FAIL  screen-check \(what)")
@@ -241,8 +251,9 @@ func onStage(_ w: Shown?, _ what: String, notes: inout [String]) {
     guard let w else { return check(false, "\(what): not on screen", into: &notes) }
     check(w.frame.width >= 400, "\(what): on the stage at its size (\(Int(w.frame.width))×\(Int(w.frame.height)))", into: &notes)
     // (A few points of slack: the Dock's edge as this process sees it.)
-    check(w.frame.minY >= visible.minY - 4 && w.frame.maxY <= visible.maxY + 4,
-          "\(what): within the screen's visible part (\(Int(w.frame.minY))–\(Int(w.frame.maxY)) of \(Int(visible.minY))–\(Int(visible.maxY)))",
+    let part = visiblePart(of: w.frame)
+    check(w.frame.minY >= part.minY - 4 && w.frame.maxY <= part.maxY + 4,
+          "\(what): within the screen's visible part (\(Int(w.frame.minY))–\(Int(w.frame.maxY)) of \(Int(part.minY))–\(Int(part.maxY)))",
           into: &notes)
 }
 
