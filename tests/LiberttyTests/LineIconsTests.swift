@@ -133,6 +133,38 @@ import Testing
                 "motion at \(host.frame.midX),\(host.frame.midY), picture at \(rect.midX),\(rect.midY)")
     }
 
+    @Test func aMotionIsNotPushedDownByTheTitlebar() throws {
+        // A window's titlebar is a safe area in a full-size-content window.
+        // The motion is a hosted SwiftUI view, and took it as an inset: an
+        // icon in the top row was drawn a titlebar's height lower, over the
+        // row beneath it. Drawn is what matters: the ink, not the insets.
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 200, height: 120),
+                              styleMask: [.titled, .fullSizeContentView], backing: .buffered, defer: true)
+        window.titlebarAppearsTransparent = true
+        let button = NSButton(frame: NSRect(x: 10, y: 84, width: 29, height: 25))
+        button.isBordered = false
+        button.image = LineIcons.image("eye", pointSize: 14)
+        window.contentView?.addSubview(button)
+        LineIcons.animate(button)
+        let stage = try #require(button.subviews.compactMap { $0 as? LineIcons.Stage }.first)
+        enter(.mouseEntered, stage)
+        let host = try #require(stage.subviews.first)
+        host.layoutSubtreeIfNeeded()
+        guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { return }
+        host.cacheDisplay(in: host.bounds, to: rep)
+        var minY = rep.pixelsHigh, maxY = -1
+        for y in 0..<rep.pixelsHigh {
+            for x in 0..<rep.pixelsWide {
+                guard let c = rep.colorAt(x: x, y: y), c.alphaComponent > 0.2 else { continue }
+                minY = min(minY, y); maxY = max(maxY, y)
+            }
+        }
+        let scale = Double(rep.pixelsHigh) / host.bounds.height
+        #expect(maxY >= 0, "nothing drawn")
+        #expect(abs(Double(minY + maxY) / 2 / scale - host.bounds.midY) < 2,
+                "the ink is centred at \((Double(minY + maxY) / 2 / scale)) of \(host.bounds.height)")
+    }
+
     @Test func aButtonPlaysItsIconWhileThePointerIsOnIt() throws {
         let (_, button, stage) = try stagedButton(LineIcons.image("arrow.clockwise", pointSize: 12))
         let still = try #require(button.image)

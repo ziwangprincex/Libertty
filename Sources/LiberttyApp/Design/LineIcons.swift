@@ -219,6 +219,12 @@ enum LineIcons {
             model.dimmed = !button.isEnabled
             if host == nil {
                 let host = NSHostingView(rootView: MotionIcon(model: model))
+                // None of the window's parts is a safe area over a button: in
+                // a full-size-content window the titlebar is one, and SwiftUI
+                // drew the motion under it — an icon in the top row sat a
+                // titlebar's height low, over the row below.
+                host.safeAreaRegions = []
+                host.autoresizingMask = [.width, .height]
                 addSubview(host)
                 self.host = host
                 self.model = model
@@ -285,6 +291,7 @@ enum LineIcons {
             KubaiLineIcon(model.name, isActive: model.active, size: model.size, strokeWidth: model.stroke,
                           color: Color(nsColor: model.tint))
                 .opacity(model.dimmed ? 0.4 : 1)
+                .ignoresSafeArea()
         }
     }
 
