@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.7.12
+
+> 鼠标移到顶上那排图标上时，图标不再往下跳一个标题栏的高度。
+
+- **悬停的图标停在原位**：在全尺寸内容的窗口里，标题栏也是一块安全区，画动效的视图把它当成了上边距——顶上那排图标悬停时整体下移一个标题栏的高度、压到下面一排图标上，鼠标移开也不回去（切窗口重新布局才恢复）。现在动效不认任何安全区，图标就在它原来的位置播放。
+- Inside: 动效的覆盖视图钉在按钮上，每次布局和播放期间都按图片实际所在的位置重新摆放；`LineIconsTests` 在带标题栏的全尺寸窗口里画一次动效，检查墨迹居中——去掉修复这条会失败。
+
 ## 0.7.11
 
 > Programs can ask how big the screen and its cells are; GIFs and other kitty animations play; OSC 99 notifications arrive from kitty's clients; ⌘R resets input modes a killed program left on; ⌃-scroll resizes the text; a pane can be swapped with the one beside it; a middle click closes a tab in the sidebar; Lua scripts drive sessions; agents can be handed their own key mode; a browser can be given its own device token instead of the link's secret.
