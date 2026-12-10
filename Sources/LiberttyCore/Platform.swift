@@ -25,6 +25,42 @@ import Foundation
     #endif
 }
 
+/// A file of the user's own, when it's a regular file nobody else may write
+/// to and at most `maxBytes`; else nil: a planted file is never read.
+func readPrivateFile(_ path: String, maxBytes: Int) -> Data? {
+    var st = stat()
+    guard lstat(path, &st) == 0, Int(st.st_mode) & Int(S_IFMT) == Int(S_IFREG), st.st_uid == getuid(),
+          Int(st.st_mode) & 0o022 == 0, st.st_size > 0, st.st_size <= maxBytes else { return nil }
+    return try? Data(contentsOf: URL(fileURLWithPath: path))
+}
+
+/// `data` in place of `path`'s file (0600): written beside it and renamed
+/// over, so a crash leaves the old file whole, never a torn one. `sync`:
+/// on the disk before it replaces the old one.
+@discardableResult
+func replacePrivateFile(_ path: String, with data: Data, sync: Bool) -> Bool {
+    let temp = path + ".new"
+    unlink(temp)
+    let fd = open(temp, O_CREAT | O_EXCL | O_WRONLY | O_CLOEXEC, 0o600)
+    guard fd >= 0 else { return false }
+    let ok = data.withUnsafeBytes { raw in
+        var written = 0
+        while written < raw.count {
+            let n = sysWrite(fd, raw.baseAddress! + written, raw.count - written)
+            if n <= 0 { return false }
+            written += n
+        }
+        return true
+    }
+    if sync { fsync(fd) }
+    sysClose(fd)
+    guard ok, rename(temp, path) == 0 else {
+        unlink(temp)
+        return false
+    }
+    return true
+}
+
 /// A monotonic clock in nanoseconds.
 @inline(__always) func monotonicNanos() -> UInt64 {
     #if os(Linux)

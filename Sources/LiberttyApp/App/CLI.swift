@@ -77,6 +77,8 @@ enum CLI {
         case "+list-sessions": status = listSessions(rest)
         case "+list-panes": status = listPanes()
         case "+ports": status = ports(rest)
+        case "+tabs": status = LayoutCLI.tabs(rest)
+        case "+layout": status = LayoutCLI.layout(rest)
         case "+new-session": status = newSession(rest)
         case "+capture": status = capture(rest)
         case "+send": status = send(rest)
@@ -218,6 +220,9 @@ enum CLI {
         Sessions (kept by liberttyd; they outlive the app — see session-persistence):
           libertty +list-sessions [--json]  every session: id, process, size, windows showing it, directory, name
           libertty +list-panes           every pane of the running Libertty: session, text size and font, cell, scale, grid
+          libertty +tabs [--all] [--json]   the windows' tabs whose sessions liberttyd keeps: window, tab (* selected),
+                                         workspace, panes, title; --all: every Mac's that liberttyd keeps
+          libertty +layout [--all] [--json] the same as a tree: each tab's splits, and the session in each pane
           libertty +ports [ID] [--json]     the TCP ports a session's programs listen on (a dev server's),
                                          with the program's name: liberttyd looks, on a host too
           libertty +new-session [--cwd DIR] [--worktree BRANCH [--base REF]] [--label NAME] [--env NAME=VALUE]... [-e COMMAND...]
@@ -332,7 +337,7 @@ enum CLI {
                                          xterm-ghostty's terminfo on a host you ssh to yourself: then ssh in
                                          Libertty keeps TERM=xterm-ghostty there (ssh-terminfo = true: by itself)
           --host HOST                    with +list-sessions, +new-session, +capture, +send, +send-key,
-                                         +kill-session, +wait, +events, +ports, +split, +move-pane, +forward,
+                                         +kill-session, +wait, +events, +ports, +tabs, +layout, +split, +move-pane, +forward,
                                          +rename-session, +prompt, +daemon or +clients: that machine's sessions
                                          (before -e: what follows it is the command's own)
 

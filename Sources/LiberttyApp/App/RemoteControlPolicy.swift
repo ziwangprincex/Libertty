@@ -25,7 +25,7 @@ enum RemoteControlPolicy {
     /// one without a kind (an action), and one of a kind it doesn't know:
     /// any program can post a request, and the app mustn't do what one
     /// slipped past this as.
-    static let readingKinds: Set<String> = ["open", "browser", "list-panes"]
+    static let readingKinds: Set<String> = ["open", "browser", "list-panes", "save-layout"]
 
     static var message: String {
         "remote-control = false: Libertty doesn't let commands drive it (Settings ▸ Integrations ▸ Command Line)"

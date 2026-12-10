@@ -991,6 +991,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
                                      activate: { activate() })
             return
         }
+        if info["kind"] == "save-layout" {
+            // `+tabs`, `+layout`: the windows as they are, with liberttyd
+            // before it's asked (`host`: the one it asks, "" this Mac's).
+            saveWindows()
+            return LayoutStore.shared.whenSent(host: info["host"] ?? "") { RemoteControl.answer(info, ["result": "saved"]) }
+        }
         if info["kind"] == "connect", let destination = info["host"] {
             return MainActor.assumeIsolated { ConnectPanel.shared.show(destination: destination) }
         }

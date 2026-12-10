@@ -120,6 +120,7 @@ public final class DaemonServer {
                 exit(0)
             }
             server.holdLock(lockFD)
+            server.forgetEarlierLayouts()
         }
         server.serve()
     }
@@ -172,12 +173,22 @@ public final class DaemonServer {
     /// back; one with none for this host gets the latest any Mac stored —
     /// never a Mac's own windows, which are its user's, on its screen.
     private var layouts: [String: Layout] = [:]
-    private struct Layout {
+    private struct Layout: Codable {
         var client: String
         var local: Bool
         var data: Data
         var at: Double
     }
+    /// They're kept in a file beside the socket as well, for the liberttyd
+    /// its guardian starts should this one go (`--recover`): the windows
+    /// come back as they were, not only the sessions. Gone with the socket.
+    private var layoutsPath: String { path + ".layouts" }
+    private struct LayoutsFile: Codable {
+        var version: Int
+        var layouts: [Layout]
+    }
+    /// One write at a time, each of the layouts as they are by then.
+    private let layoutsFileLock = NSLock()
     private static func layoutKey(_ client: String, local: Bool) -> String { local ? "local:" + client : client }
     /// The newest so many, each at most so big (a layout is a few KB): all of
     /// them fit in the one frame a takeover carries them in.
@@ -187,7 +198,7 @@ public final class DaemonServer {
     /// an app asks before it relies on any of it (an older liberttyd drops a
     /// request it doesn't know without a word).
     static let features = ["layout", "catchUp", "waitUntil", "events", "label", "inputMode", "sendKey", "report", "permissions",
-                           "agentScreen", "foreground", "upload", "admin", "ports"]
+                           "agentScreen", "foreground", "upload", "admin", "ports", "layouts"]
 
     /// The login this liberttyd runs in, settled once: it can't change, and
     /// every `welcome` carries it.
@@ -226,6 +237,45 @@ public final class DaemonServer {
         var st = stat()
         guard let bound, stat(path, &st) == 0, st.st_dev == bound.0, st.st_ino == bound.1 else { return }
         unlink(path)
+        // Its layouts' file too, for good: no write may bring it back (exit follows).
+        layoutsFileLock.lock()
+        unlink(layoutsPath)
+    }
+
+    /// The layouts' file, as the layouts are now.
+    private func writeLayouts() {
+        layoutsFileLock.lock()
+        defer { layoutsFileLock.unlock() }
+        lock.lock()
+        let all = Array(layouts.values)
+        lock.unlock()
+        guard !all.isEmpty else {
+            unlink(layoutsPath)
+            return
+        }
+        guard let data = try? JSONEncoder().encode(LayoutsFile(version: 1, layouts: all)) else { return }
+        // Not synced: it's for this liberttyd going, not the machine.
+        replacePrivateFile(layoutsPath, with: data, sync: false)
+    }
+
+    /// A liberttyd started afresh: one before it on this socket ended with
+    /// its sessions, and the windows they were in mean nothing now.
+    func forgetEarlierLayouts() { unlink(layoutsPath) }
+
+    /// The layouts the liberttyd before us kept, for `--recover`.
+    private func readLayouts() {
+        guard let data = readPrivateFile(layoutsPath, maxBytes: Self.maxLayouts * Self.maxLayoutBytes * 2),
+              let file = try? JSONDecoder().decode(LayoutsFile.self, from: data), file.version == 1 else { return }
+        lock.lock()
+        for entry in file.layouts where !entry.client.isEmpty && entry.data.count <= Self.maxLayoutBytes {
+            let key = Self.layoutKey(entry.client, local: entry.local)
+            if let have = layouts[key], have.at >= entry.at { continue }
+            layouts[key] = entry
+        }
+        while layouts.count > Self.maxLayouts, let oldest = layouts.min(by: { $0.value.at < $1.value.at }) {
+            layouts[oldest.key] = nil
+        }
+        lock.unlock()
     }
 
     private func serve() -> Never {
@@ -595,6 +645,7 @@ public final class DaemonServer {
                 }
                 lock.unlock()
                 if refused { fail(Wire.handingOver); continue }
+                writeLayouts()
                 connection.send(.result, json: ["ok": true])
             case .loadLayout:
                 // The asking Mac's own entry; for a host's windows, else the
@@ -608,6 +659,20 @@ public final class DaemonServer {
                 lock.unlock()
                 let body = pick?.data ?? Data()
                 _ = body.withUnsafeBytes { connection.send(.result, header: ["client": pick?.client ?? ""], body: $0) }
+            case .layouts:
+                // Every Mac's, for `+layout` and `+tabs`: they're the app's
+                // own JSON, handed on as it is (an older app's, or a newer
+                // one's, alike).
+                let only = frame.json["client"] as? String
+                lock.lock()
+                let kept = layouts.values.filter { only == nil || $0.client == only }.sorted { $0.at > $1.at }
+                lock.unlock()
+                let entries: [[String: Any]] = kept.map { entry in
+                    var answer: [String: Any] = ["client": entry.client, "local": entry.local, "at": entry.at]
+                    if let state = try? JSONSerialization.jsonObject(with: entry.data) { answer["state"] = state }
+                    return answer
+                }
+                connection.send(.result, json: ["ok": true, "layouts": entries])
             case .takeover:
                 handOver(to: connection, passingLock: frame.json["lock"] as? Bool == true)
             case .restore:
@@ -720,6 +785,8 @@ public final class DaemonServer {
             close(fd)
             handed += 1
         }
+        // The newer one keeps the layouts' file from now on: no write of ours after this.
+        layoutsFileLock.lock()
         lock.lock()
         let kept: [[String: Any]] = layouts.values.map {
             ["client": $0.client, "local": $0.local, "data": $0.data.base64EncodedString(), "at": $0.at]
@@ -751,6 +818,8 @@ public final class DaemonServer {
             sysClose(null)
         }
         guard fd >= 0 else { return }
+        // Its layouts first: the guardian has none to give (it keeps sessions only).
+        readLayouts()
         let (adopted, guardian) = takeSessions(from: Connection(fd: fd), askingForLock: false)
         Self.log("recovered \(adopted) sessions from guardian liberttyd[\(guardian)]; their screens come back from the windows")
     }
@@ -788,6 +857,8 @@ public final class DaemonServer {
                             Layout(client: client, local: local, data: data, at: entry["at"] as? Double ?? 0)
                     }
                     lock.unlock()
+                    // Ours from now on (none: an earlier one's file mustn't stay).
+                    writeLayouts()
                 }
                 break
             }

@@ -1,149 +1,8 @@
 import AppKit
 import LiberttyCore
 
-/// The windows, tabs and splits to bring back at the next launch
-/// (`window-save-state`), in ~/Library/Application Support/Libertty/windows.json.
-/// Panes name their liberttyd session; a pane whose session is gone gets a new
-/// shell in the directory it was in.
-struct SavedState: Codable {
-    var version = 1
-    var windows: [SavedWindow] = []
-    /// When it was saved: of two copies (the file, liberttyd's), the newer
-    /// one is what the user last saw.
-    var savedAt: Double?
-}
-
-struct SavedWindow: Codable {
-    var frame: String
-    var sidebar: Bool
-    var inspector: Bool
-    var fontSize: Double?
-    var selected: Int
-    var tabs: [SavedTab]
-    /// The ssh destination the window's sessions run on (nil: this Mac).
-    var host: String?
-    /// The sidebar's groups folded away (`sidebar-group`), by id.
-    var collapsedGroups: [String]?
-
-    /// Whether any of its panes' sessions is among `live`: a window whose
-    /// programs have all ended isn't worth bringing back as fresh shells.
-    func livesIn(_ live: Set<String>) -> Bool {
-        func walk(_ pane: SavedPane?) -> Bool {
-            guard let pane else { return false }
-            if let id = pane.session, live.contains(id) { return true }
-            return pane.children?.contains(where: walk) ?? false
-        }
-        return tabs.contains { walk($0.panes) || ($0.parked ?? []).contains { walk($0.pane) } }
-    }
-
-    /// What of it Connect to Host brings back: nil unless one of its
-    /// sessions runs there with no window showing it (`detached`). A
-    /// session some window shows gets a fresh shell in its place rather
-    /// than a second window on it; another Mac's documents (`documents`
-    /// false) stay on that Mac.
-    func forConnect(detached: Set<String>, documents: Bool) -> SavedWindow? {
-        guard livesIn(detached) else { return nil }
-        var copy = self
-        copy.tabs = []
-        for (i, tab) in tabs.enumerated() {
-            if tab.document != nil, !documents { continue }
-            var kept = tab
-            if tab.document == nil {
-                guard let panes = tab.panes?.keeping(detached, documents: documents) else { continue }
-                kept.panes = panes
-                // Parked panes come back only if their session is there to attach to.
-                kept.parked = tab.parked?.compactMap { entry in
-                    entry.pane.keeping(detached, documents: documents).flatMap { $0.session != nil ? SavedParked(pane: $0, anchor: nil, side: entry.side, card: entry.card, corner: entry.corner) : nil }
-                }
-                // Leaf numbers count the documents that stayed behind.
-                if !documents { kept.focused = nil; kept.zoomed = nil }
-            }
-            if i == selected { copy.selected = copy.tabs.count }
-            copy.tabs.append(kept)
-        }
-        copy.selected = min(copy.selected, max(0, copy.tabs.count - 1))
-        return copy.tabs.isEmpty ? nil : copy
-    }
-}
-
-struct SavedTab: Codable {
-    var title: String?
-    var paneTitle: String?
-    var document: String?
-    var panes: SavedPane?
-    /// Leaf index (reading order) of the focused / zoomed pane.
-    var focused: Int?
-    var zoomed: Int?
-    /// Panes parked (taken out of the split, running on): where each stood.
-    var parked: [SavedParked]?
-    /// The workspace (named set of tabs) it belongs to; nil: the only one.
-    /// A window's tabs are saved grouped by workspace, in order.
-    var workspace: String?
-    /// The front tab of its workspace.
-    var front: Bool?
-    /// The git worktree it was made in (New Tab in Worktree…).
-    var worktree: WorktreeInfo?
-    /// Muted (Mute Tab); nil: not.
-    var muted: Bool?
-    /// Marked unread (Mark Tab as Unread); nil: not.
-    var unread: Bool?
-}
-
-struct SavedParked: Codable {
-    var pane: SavedPane
-    /// The leaf (reading order) it stood beside, and on which side.
-    var anchor: Int?
-    var side: String?
-    /// Shown live in a corner of the split, and which corner.
-    var card: Bool?
-    var corner: String?
-    /// A floating pane's frame (x, y, width, height as fractions of the
-    /// split), and whether it was minimized.
-    var float: [Double]?
-    var floatMinimized: Bool?
-}
-
-struct SavedPane: Codable {
-    // A leaf: a terminal…
-    var session: String?
-    var directory: String?
-    /// Its own text size (⌘+/⌘− are per pane); nil: the window's.
-    var fontSize: Double?
-    // …or a document beside one…
-    // …or a split.
-    var axis: String?
-    var ratio: Double?
-    var children: [SavedPane]?
-
-    init(session: String? = nil, directory: String? = nil, document: String? = nil,
-         axis: String? = nil, ratio: Double? = nil, children: [SavedPane]? = nil) {
-        self.session = session
-        self.directory = directory
-        self.document = document
-        self.axis = axis
-        self.ratio = ratio
-        self.children = children
-    }
-
-    var document: String?
-
-    /// This pane with sessions outside `detached` dropped (a fresh shell in
-    /// their folder instead), and documents only with `documents`. Nil when
-    /// nothing of it is left.
-    func keeping(_ detached: Set<String>, documents: Bool) -> SavedPane? {
-        if let children {
-            let kept = children.compactMap { $0.keeping(detached, documents: documents) }
-            guard kept.count == children.count else { return kept.first }
-            var copy = self
-            copy.children = kept
-            return copy
-        }
-        if document != nil { return documents ? self : nil }
-        var copy = self
-        if let id = session, !detached.contains(id) { copy.session = nil }
-        return copy
-    }
-}
+// The layout's model (SavedState, SavedWindow, SavedTab, SavedPane,
+// SavedParked) is LiberttyCore's Layout.swift: liberttyd reads it too.
 
 enum Restoration {
     static var url: URL {
@@ -288,6 +147,8 @@ final class LayoutStore {
     /// Per host: what's waiting to go, and whether a request is out.
     private var waiting: [String: Data] = [:]
     private var busy: Set<String> = []
+    /// Per host: who waits for what's waiting to have gone (`whenSent`).
+    private var sentWaiters: [String: [() -> Void]] = [:]
 
     func store(_ payload: Data, host: String) {
         queue.async {
@@ -296,9 +157,25 @@ final class LayoutStore {
         }
     }
 
+    /// `done`, on the main queue, once nothing is waiting to go to `host`
+    /// nor on its way there (taken or not).
+    func whenSent(host: String, _ done: @escaping () -> Void) {
+        queue.async {
+            if self.busy.contains(host) || self.waiting[host] != nil {
+                self.sentWaiters[host, default: []].append(done)
+            } else {
+                DispatchQueue.main.async(execute: done)
+            }
+        }
+    }
+
     /// On `queue`.
     private func next(_ host: String) {
-        guard !busy.contains(host), let payload = waiting.removeValue(forKey: host) else { return }
+        guard !busy.contains(host) else { return }
+        guard let payload = waiting.removeValue(forKey: host) else {
+            sentWaiters.removeValue(forKey: host)?.forEach { DispatchQueue.main.async(execute: $0) }
+            return
+        }
         busy.insert(host)
         DispatchQueue.global(qos: .utility).async {
             // Not taken (the host out of reach, a takeover under way): it

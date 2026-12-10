@@ -1,4 +1,5 @@
 import AppKit
+import LiberttyCore
 
 /// New Tab in Worktree… (⌘⌥T, Kero's): a tab on a new branch in a git
 /// worktree of its own; closing it (or its window) asks whether the worktree goes too.

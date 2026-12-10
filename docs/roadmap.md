@@ -321,3 +321,17 @@ Rex 在 11 月 16 日一天发了 1990–2003 八个版本，更新说明是空�
 | 不在程序坞显示 | Rex Show App Icon | ✅ `macos-hidden = always`（Ghostty 同名）：不进程序坞和 ⌘-Tab，菜单栏图标强制显示，可即时切换。备选 App 图标不做 |
 | 打开其他 App 的链接 | Rex Links That Open Apps | ✅ `app-links = ask/allow/deny`；会运行的 `file:` 链接始终询问；`app-links.txt` |
 | 标签和 pane 的动作 | Rex Move Tab、Move Tab to Next/Previous Session、Close Other Panes/Tabs、Copy Block ID、Copy Debug Info | ✅ `move_tab:N`、`move_tab_to_workspace:next|previous|N`、`close_other_tabs`、`close_other_panes`、`copy_pane_id`、`copy_debug_info`（路径、命令、主机名、按键文本不写出）；`move-tab.txt`、`move-tab-workspace.txt`、`close-others.txt`、`copy-ids.txt`、`DebugInfoTests` |
+
+## 18. 布局交给 liberttyd、统一 API（2026-12-10 起）
+
+Rex 和 Libertty 之间剩下的差距，大多出在架构上，不在功能上。Rex 的服务端掌握标签页和分屏，命令行、Lua 和插件都走同一套能自我描述的 API。Libertty 的布局一直由 App 掌握：liberttyd 只替它保管一份不透明的副本，命令行要靠分布式通知去问正在运行的 App。分五步做，每一步都能单独发版。同时看同一个 workspace 的几台 Mac 之间，焦点和缩放同步；窗口位置、侧栏和字号仍归各台 Mac 自己。
+
+| 步骤 | 内容 | 状态 |
+|---|---|---|
+| P0 布局模型进 LiberttyCore | SavedState/SavedWindow/SavedTab/SavedPane 从 App 移到 Core（Linux 也能编译），JSON 与 windows.json 完全一致；加上标签页和分屏的纯函数操作：分屏、关闭（邻居接手焦点）、交换、移动、缩放、调整比例、均分、停放和取回、插入/删除/移动标签页、移到别的 workspace | ✅ `LayoutTests` |
+| P1 liberttyd 读懂并提供布局 | 新请求 `layouts`（feature `layouts`）：交回每台 Mac 的布局 JSON，最新的在前。布局同时写进 socket 旁边的 `.layouts` 文件（0600，原子替换）：guardian 拉起的 liberttyd（`--recover`）能找回窗口；takeover 照旧随会话一起交接；`+daemon stop`、SIGTERM、空闲退出时删掉；重新启动的 liberttyd 丢弃旧文件。`libertty +tabs` / `+layout`（`--all`、`--json`、`--host`）：先请正在运行的 App 立刻存一次（`save-layout`，remote-control = false 时也允许），所以刚 `+split` 完就能看到 | ✅ `layout-test.sh`（takeover、崩溃恢复、停止、重启都覆盖）、`LayoutCLITests` |
+| P2 liberttyd 成为布局的权威 | App 按 liberttyd 的布局树渲染；`+tab new/rename/close/select`、`+zoom`、`+window`；连主机时本地先乐观应用；旧版 App 退回不透明存储 | |
+| P3 统一 API | 每个操作带 JSON Schema，`+api list/describe/call`；目标可按名字、序号、短 ID 指定；客户端 UI 动作经 liberttyd 转发，不再用分布式通知；命令行、Lua、插件都走它 | |
+| P4 常驻脚本 | liberttyd 里嵌 Lua（Linux 也嵌），类似 Rex 的 `init.lua`：订阅事件、注册命令 | |
+
+之后：`+cp` 下载、在主机上 `open` 到 Mac、ssh-agent 转发。

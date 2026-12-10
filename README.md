@@ -150,6 +150,7 @@ libertty +list-themes                # +list-fonts, +list-keybinds, +list-action
 libertty +new-window --cwd ~/src -e htop
 libertty +open [--split] [--wait] FILE[:LINE]
 libertty +list-sessions
+libertty +tabs ; libertty +layout          # the windows' tabs, and each one's splits and sessions
 libertty +send ID 'make test\n' ; libertty +send-key ID ctrl+c
 libertty +capture ID [--scrollback] [--ansi | --html]
 libertty +wait ID --until exit|prompt|idle=MS

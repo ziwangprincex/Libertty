@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import LiberttyApp
+import LiberttyCore
 
 /// Tabs in a worktree of their own: where it goes, git ignoring it, what
 /// closing asks, and removing it — on a real repository.

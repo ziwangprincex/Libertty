@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import LiberttyApp
+import LiberttyCore
 
 /// Mute Tab: what a muted tab still does, and what it no longer does.
 struct TabMuteTests {

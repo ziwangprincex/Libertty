@@ -68,6 +68,8 @@ public enum Wire {
                               // programs listen on, scanned now (every session's without id)
         case resetModes = 30  // {}: a program left the mouse, focus or paste modes on (or kitty's flags):
                               // clear them; the screen and scrollback stay
+        case layouts = 31     // {client?} → result {ok, layouts: [{client, local, at, state?}]}: the window layouts
+                              // kept here (`storeLayout`), newest first; `state` the app's, as JSON (none: not JSON)
         case upload = 40      // header {batch, path} | the file's bytes: kept where liberttyd runs → result {ok, path}
 
         // liberttyd → its guardian (DaemonGuardian), after hello/welcome:

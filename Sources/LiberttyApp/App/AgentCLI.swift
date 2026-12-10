@@ -648,6 +648,8 @@ enum AgentCLI {
         ## Other sessions
 
         - `libertty +list-sessions [--json]` — every session: ID, program, size, folder, name.
+        - `libertty +tabs [--json]`, `libertty +layout [--json]` — the windows' tabs, and (+layout) how each
+          tab's panes are split, with each pane's session: which tab a session is in, what's beside it.
         - `libertty +split [--down] [--ratio PERCENT] [--no-focus] [--label NAME] [--env NAME=VALUE]... -e COMMAND`
           — a pane beside this one running COMMAND (a dev server, a watcher, tests), with PERCENT of the
           space; prints its session ID. `--no-focus` leaves the keyboard here. `--env` sets a variable for

@@ -1,14 +1,10 @@
 import AppKit
+import LiberttyCore
 
-/// Tabs in a git worktree of their own (Kero's sessions in their own
-/// worktree): agents working side by side in one checkout trip over each
-/// other's changes, so each gets a folder checking out a branch of its own.
-struct WorktreeInfo: Codable, Equatable {
-    /// The repository it was made from, its folder, and its branch.
-    var root: String
-    var path: String
-    var branch: String
-}
+// Tabs in a git worktree of their own (Kero's sessions in their own
+// worktree): agents working side by side in one checkout trip over each
+// other's changes, so each gets a folder checking out a branch of its own.
+// (WorktreeInfo, what a tab keeps of its worktree, is LiberttyCore's.)
 
 enum Worktrees {
     struct Failure: LocalizedError {

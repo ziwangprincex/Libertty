@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import LiberttyApp
+import LiberttyCore
 
 /// Mark Tab as Unread: a dot on the tab you meant to come back to.
 struct TabUnreadTests {

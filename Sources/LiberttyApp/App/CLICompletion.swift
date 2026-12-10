@@ -111,6 +111,10 @@ enum CLISpec {
         // Sessions
         Command(name: "+list-sessions", summary: "every session", flags: [Flag("--json")], hostable: true),
         Command(name: "+list-panes", summary: "the running Libertty's panes"),
+        Command(name: "+tabs", summary: "the windows' tabs whose sessions liberttyd keeps",
+                flags: [Flag("--all", nil, "every Mac's"), Flag("--json")], hostable: true),
+        Command(name: "+layout", summary: "the windows' tabs and splits, as a tree",
+                flags: [Flag("--all", nil, "every Mac's"), Flag("--json")], hostable: true),
         Command(name: "+ports", summary: "the ports a session's programs listen on", flags: [Flag("--json")],
                 arguments: [.session], hostable: true),
         Command(name: "+new-session", summary: "a session without a window",

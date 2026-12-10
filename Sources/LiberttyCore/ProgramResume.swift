@@ -566,11 +566,8 @@ extension ProgramResume {
         /// The file, when it's a regular file of this user's that nobody
         /// else may write to; else nothing (a planted file is never read).
         private func read() -> [String: Ledger] {
-            var st = stat()
-            guard lstat(path, &st) == 0, Int(st.st_mode) & Int(S_IFMT) == Int(S_IFREG), st.st_uid == getuid(),
-                  Int(st.st_mode) & 0o022 == 0, st.st_size > 0, st.st_size <= 4 << 20 else { return [:] }
             struct File: Decodable { var version: Int; var sessions: [String: Ledger] }
-            guard let data = try? Data(contentsOf: URL(fileURLWithPath: path)), let file = try? JSONDecoder().decode(File.self, from: data),
+            guard let data = readPrivateFile(path, maxBytes: 4 << 20), let file = try? JSONDecoder().decode(File.self, from: data),
                   file.version == 1 else { return [:] }
             return file.sessions.filter { !$0.value.records.isEmpty }
         }
@@ -578,28 +575,7 @@ extension ProgramResume {
         private func save(_ all: [String: Ledger]) -> Bool {
             struct File: Encodable { var version: Int; var sessions: [String: Ledger] }
             guard let data = try? JSONEncoder().encode(File(version: 1, sessions: all)) else { return false }
-            // Written beside it and renamed over: a crash leaves the old
-            // file whole, never a torn one.
-            let temp = path + ".new"
-            unlink(temp)
-            let fd = open(temp, O_CREAT | O_EXCL | O_WRONLY | O_CLOEXEC, 0o600)
-            guard fd >= 0 else { return false }
-            let ok = data.withUnsafeBytes { raw in
-                var written = 0
-                while written < raw.count {
-                    let n = systemWrite(fd, raw.baseAddress! + written, raw.count - written)
-                    if n <= 0 { return false }
-                    written += n
-                }
-                return true
-            }
-            fsync(fd)
-            close(fd)
-            guard ok, rename(temp, path) == 0 else {
-                unlink(temp)
-                return false
-            }
-            return true
+            return replacePrivateFile(path, with: data, sync: true)
         }
     }
 
