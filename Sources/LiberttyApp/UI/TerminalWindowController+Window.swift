@@ -257,6 +257,10 @@ extension TerminalWindowController {
         toolbar.allowsUserCustomization = false
         window.toolbar = toolbar
         window.toolbarStyle = .unified
+        // `toolbar = hover | hidden`: the band shown over the panes, and the
+        // strip at the top edge that shows it; notification cards over all.
+        (splitController.splitView as? FrameSplitView)?.overlays = [toolbarEdge, notificationCards, toolbarOverlay]
+        area.onLayout = { [weak self] in self?.notificationCards.needsLayout = true }
         // The activity button lights up with unread news.
         if let old = inboxObserver { NotificationCenter.default.removeObserver(old) }
         inboxObserver = NotificationCenter.default.addObserver(forName: Notifier.inboxChanged, object: nil, queue: .main) {
@@ -275,15 +279,18 @@ extension TerminalWindowController {
         let leftColumn = sidebarShown && !onRight
         let rightColumn = (sidebarShown && onRight) || !inspectorItem.isCollapsed
         let outer = Layout.stageInset
+        // `toolbar = hover | hidden`: no top row in the layout; it shows
+        // over the panes when asked (the overlay holds its buttons then).
+        let concealed = toolbarConcealed
         // A band only for the tabs along the top; otherwise the traffic
         // lights and buttons share the panes' top row (their headers).
-        let band = config.tabBar == .top
+        let band = config.tabBar == .top && !concealed
         // The tabs under the panes: a band of their own along the bottom.
         let below = config.tabBar == .bottom
         let mid = WindowChrome.trafficLightMid(in: window)
         area.bandHeight = band ? WindowChrome.bandHeight : 0
         area.bottomBandHeight = below ? WindowChrome.bottomBandHeight : 0
-        area.bandClearance = leftColumn ? 9 : WindowChrome.trafficLightRoom
+        area.bandClearance = leftColumn || concealed ? 9 : WindowChrome.trafficLightRoom
         area.bandMid = mid
         area.insets = NSEdgeInsets(top: band ? 0 : outer, left: leftColumn ? 0 : outer, bottom: below ? 0 : outer,
                                    right: rightColumn ? 0 : outer)
@@ -293,17 +300,24 @@ extension TerminalWindowController {
         // (VoiceOver says what a press does now, too.)
         chrome.sidebarToggle.setAccessibleLabel(L10n.t(sidebarShown ? "Hide Sidebar" : "Show Sidebar"))
         // (With the tabs on top, their band holds them, after the tabs.)
-        let trailingInSidebar = sidebarShown && config.tabBar != .top
+        let trailingInSidebar = sidebarShown && config.tabBar != .top && !concealed
+        let leadingInSidebar = leftColumn && !concealed
         let clearance = leftColumn ? WindowChrome.trafficLightRoom + 10 : 9
-        sidebar.setChrome(leading: leftColumn ? chrome.leading : nil, trailing: trailingInSidebar ? chrome.trailing : nil, mid: mid,
-                          clearance: clearance)
+        sidebar.setChrome(leading: leadingInSidebar ? chrome.leading : nil, trailing: trailingInSidebar ? chrome.trailing : nil, mid: mid,
+                          clearance: clearance, rowHeight: concealed ? Self.concealedRow : WindowChrome.bandHeight)
         // Never narrower than its top row's buttons: at 180 points, Show
         // Activity sat on the sidebar's toggle. (A host's chip makes it wider.)
-        let minimum = Self.sidebarMinimum(clearance: clearance, leading: leftColumn ? chrome.leading.fittingSize.width : nil,
+        let minimum = Self.sidebarMinimum(clearance: clearance, leading: leadingInSidebar ? chrome.leading.fittingSize.width : nil,
                                           trailing: trailingInSidebar ? chrome.trailing.fittingSize.width : nil)
         if sidebarItem.minimumThickness != minimum { sidebarItem.minimumThickness = minimum }
-        area.setBand(left: leftColumn ? nil : chrome.leading, middle: band ? tabStrip : nil,
-                     right: trailingInSidebar ? nil : chrome.trailing, bottom: below ? tabStrip : nil)
+        // (The overlay's first: a view going from it to the band, or back, is
+        // only taken out by the place it leaves while it's still there.)
+        toolbarOverlay.set(leading: concealed ? chrome.leading : nil, middle: concealed && config.tabBar == .top ? tabStrip : nil,
+                           trailing: concealed ? chrome.trailing : nil)
+        toolbarOverlay.mid = mid
+        area.setBand(left: leftColumn || concealed ? nil : chrome.leading, middle: band ? tabStrip : nil,
+                     right: trailingInSidebar || concealed ? nil : chrome.trailing, bottom: below ? tabStrip : nil)
+        showToolbar()
         (splitController.splitView as? FrameSplitView)?.line = Layout.compact ? Surfaces.current.stroke.nsColor : nil
         everyTab.forEach { $0.container?.glassBehind = config.glass }
     }
@@ -329,9 +343,11 @@ extension TerminalWindowController {
         let onRight = config.tabBar == .right
         let leftColumn = sidebar && !onRight
         let rightColumn = (sidebar && onRight) || inspector
-        let band = config.tabBar == .top
+        // (No top row: nothing over the panes' headers, which then show as configured.)
+        let concealed = config.toolbar != .always
+        let band = config.tabBar == .top && !concealed
         let below = config.tabBar == .bottom
-        let header: CGFloat = config.paneHeaders == .always || (!band && !leftColumn) ? PaneHeader.height : 0
+        let header: CGFloat = config.paneHeaders == .always || (!band && !leftColumn && !concealed) ? PaneHeader.height : 0
         return NSSize(width: (leftColumn ? 0 : outer) + (rightColumn ? 0 : outer),
                       height: (band ? WindowChrome.bandHeight : outer) + (below ? WindowChrome.bottomBandHeight : outer) + header)
     }
@@ -348,6 +364,131 @@ extension TerminalWindowController {
     @objc func chromeToggleSidebar(_ sender: Any?) { toggleSidebar() }
     @objc func chromeNewTab(_ sender: Any?) { newTab() }
     @objc func chromePalette(_ sender: Any?) { CommandPalette.toggle(in: self) }
+
+    // MARK: Notification cards (`notification-style = window | both`)
+
+    /// A card for this notification over this window's panes, at
+    /// `notification-position`; false when the window can't show one now
+    /// (it isn't on screen).
+    func showNotificationCard(_ entry: Notifier.Entry) -> Bool {
+        guard let window, window.isVisible || Probe.running, !isHiddenForUndo else { return false }
+        let cards = notificationCards
+        cards.corner = config.notificationPosition
+        cards.region = { [weak self, weak cards] in
+            guard let self, let cards else { return .zero }
+            let area = self.area
+            return area.convert(area.cardRegion, to: cards)
+        }
+        cards.show(title: entry.title, body: entry.body, pane: entry.pane)
+        return true
+    }
+
+    /// How far the panes' column starts from the window's top (`--ui-probe`).
+    var panesTop: CGFloat {
+        guard let window, let content = area.content, let root = window.contentView else { return -1 }
+        return root.bounds.height - content.convert(content.bounds, to: root).maxY
+    }
+
+    /// Which corner of the panes' column the newest card is in, as
+    /// `notification-position` names them (`--ui-probe`).
+    var notificationCardCorner: String? {
+        let cards = notificationCards
+        guard let card = cards.cards.first, let region = cards.region?() else { return nil }
+        let f = card.frame
+        // The stack is flipped: a small y is the top.
+        let top = abs(f.minY - region.minY) < abs(region.maxY - f.maxY)
+        let side = abs(f.midX - region.midX) < 2 ? "center" : f.midX < region.midX ? "left" : "right"
+        return (top ? "top-" : "bottom-") + side
+    }
+
+    // MARK: The toolbar shown over the panes (`toolbar = hover | hidden`)
+
+    /// The sidebar's top row while the toolbar is concealed: room enough
+    /// that its first row doesn't touch the window's edge.
+    static let concealedRow: CGFloat = 6
+
+    /// Whether the top row is out of the layout (`toolbar = hover | hidden`).
+    var toolbarConcealed: Bool { !isQuick && config.toolbar != .always }
+
+    /// Whether the window's top row shows now: in the layout, or over it.
+    var toolbarShown: Bool { !toolbarConcealed || toolbarRevealed }
+
+    /// The overlay, the edge that asks for it and the traffic lights, as
+    /// the mode and the pointer have them.
+    func showToolbar() {
+        guard let window, !isQuick else { return }
+        let concealed = toolbarConcealed
+        if !concealed {
+            toolbarRevealed = false
+            toolbarConcealWork?.cancel()
+        }
+        let shown = !concealed || toolbarRevealed
+        for kind: NSWindow.ButtonType in [.closeButton, .miniaturizeButton, .zoomButton] {
+            window.standardWindowButton(kind)?.isHidden = !shown
+        }
+        toolbarEdge.isHidden = !(concealed && config.toolbar == .hover && !toolbarRevealed)
+        let surfaces = config.resolvedTheme.surfaces
+        toolbarOverlay.apply(canvas: surfaces.canvas, stroke: surfaces.stroke)
+        let overlayShown = concealed && toolbarRevealed
+        guard toolbarOverlay.isHidden == overlayShown else { return }
+        if overlayShown {
+            toolbarOverlay.alphaValue = 0
+            toolbarOverlay.isHidden = false
+            toolbarOverlay.needsLayout = true
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = Motion.duration(0.15)
+                toolbarOverlay.animator().alphaValue = 1
+            }
+        } else {
+            toolbarOverlay.isHidden = true
+        }
+    }
+
+    /// Show the toolbar over the panes: the pointer reached the window's top
+    /// edge (`hover`), or `reveal_toolbar` asked. It goes once the pointer
+    /// has left it — or, never reached, a few seconds on.
+    func revealToolbar() {
+        guard toolbarConcealed else { return }
+        toolbarConcealWork?.cancel()
+        if !toolbarRevealed {
+            toolbarRevealed = true
+            showToolbar()
+        }
+        // Asked for by a key, the pointer elsewhere: it goes by itself.
+        if !pointerInToolbar { concealToolbarSoon(after: 3) }
+    }
+
+    /// The pointer came into the overlay, or left it.
+    func toolbarPointer(inside: Bool) {
+        if inside { toolbarConcealWork?.cancel() } else { concealToolbarSoon(after: 0.4) }
+    }
+
+    func concealToolbarSoon(after seconds: TimeInterval) {
+        toolbarConcealWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, self.toolbarRevealed else { return }
+            // Not from under the pointer, nor while its activity popover is open.
+            if self.pointerInToolbar || self.inboxPopover.isShown { return self.concealToolbarSoon(after: 0.4) }
+            self.concealToolbar()
+        }
+        toolbarConcealWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: work)
+    }
+
+    func concealToolbar() {
+        toolbarConcealWork?.cancel()
+        guard toolbarRevealed else { return }
+        toolbarRevealed = false
+        showToolbar()
+    }
+
+    /// Whether the pointer is over the shown toolbar (a probe's never is:
+    /// the real pointer is wherever the person running it left it).
+    private var pointerInToolbar: Bool {
+        guard !Probe.running, let window, !toolbarOverlay.isHidden else { return false }
+        let p = toolbarOverlay.convert(window.mouseLocationOutsideOfEventStream, from: nil)
+        return toolbarOverlay.bounds.contains(p)
+    }
 
     @objc func chromeActivity(_ sender: Any?) {
         let button = chrome.activity

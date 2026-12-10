@@ -12,6 +12,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     /// that window replaces the usual first one.
     private var openedDocument = false
     private var launched = false
+    /// `initial-window = false`: launch left last time's windows (and the
+    /// sessions no window showed) for later — the first window asked for
+    /// brings them back. Nothing is saved meanwhile: the layout waits as it was.
+    private(set) var windowsHeldBack = false
+    /// `macos-hidden = always` as last applied: out of the Dock and ⌘-Tab.
+    private var hiddenFromDock = false
 
     /// `Libertty [--cols N --rows N] -e COMMAND...` runs COMMAND in the first
     /// window instead of the login shell (benchmarks, `open -a Libertty --args -e ...`).
@@ -48,6 +54,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         L10n.start(config.language)
         TerminalWindowController.oneShot = oneShot
         Persistence.setUp(wanted: (config.sessionPersistence && !oneShot) || CommandLine.arguments.contains("--persist"))
+        // Out of the Dock before anything shows (a one-off run as it was started).
+        if !oneShot { applyDockPresence(config) }
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -68,13 +76,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             return made
         })
         Notifier.shared.onActivate = { [weak self] pane in _ = self?.reveal(paneID: pane) }
+        // `notification-style = window | both`: a card in the window in front.
+        Notifier.shared.onCard = { [weak self] entry in
+            guard let controller = self?.frontController else { return false }
+            return controller.showNotificationCard(entry)
+        }
+        Notifier.shared.onClear = { [weak self] pane in
+            self?.allControllers.forEach { $0.notificationCards.clear(pane: pane) }
+        }
         _ = SecureInput.shared
         NSApp.servicesProvider = ServiceProvider()
         // Plugins that are on start with the app (their commands, their events).
         PluginHost.shared.start()
         // What +agent-setup installed, current with this version.
         if !oneShot { AgentCLI.refreshInstalled() }
-        if !oneShot { MainActor.assumeIsolated { MenuBarIcon.shared.apply(ConfigStore.shared.config.menuBarIcon) } }
+        if !oneShot { MainActor.assumeIsolated { MenuBarIcon.shared.apply(ConfigStore.shared.config.showsMenuBarIcon) } }
         configToken = ConfigStore.shared.observe { [weak self] _ in self?.configDidChange() }
         // liberttyd came up late, or went: Quit and End Sessions comes or goes.
         NotificationCenter.default.addObserver(forName: Persistence.changed, object: nil, queue: .main) { [weak self] _ in
@@ -93,9 +109,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         // Libertty used on this Mac before: a config, or windows it saved.
         let hadUsedBefore = FileManager.default.fileExists(atPath: Restoration.url.path)
             || FileManager.default.fileExists(atPath: ConfigStore.shared.url.path)
-        if !oneShot { restoreWindows() }
-        restoring = false
-        if openedDocument { openedAtLaunch.forEach { $0.window?.makeKeyAndOrderFront(nil) } }
         // `libertty +open` when Libertty wasn't running: its requests ride on the
         // launch arguments (a notification would arrive before anyone listens).
         let opens = Self.launchOpenRequests()
@@ -105,7 +118,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         // sent to a running Libertty (`open --args` reaches here too).
         let asked = CLI.newWindowRequest(launchArguments: CommandLine.arguments)
             .flatMap { RemoteControlPolicy.refuses($0, config: ConfigStore.shared.config) ? nil : $0 }
-        if !openedDocument && controllers.isEmpty && asked == nil && !opens.contains(where: { $0["split"] != "1" }) {
+        // initial-window = false: no window at launch — unless one was asked
+        // for (a folder from Finder, +new-window, +open), or an update
+        // restarted a Libertty that had windows open.
+        windowsHeldBack = Self.holdsWindowsBack(initialWindow: ConfigStore.shared.config.initialWindow, oneShot: oneShot,
+                                                asked: openedDocument || !openedAtLaunch.isEmpty || asked != nil || !opens.isEmpty,
+                                                arguments: CommandLine.arguments)
+        if !oneShot && !windowsHeldBack { restoreWindows() }
+        restoring = false
+        if openedDocument { openedAtLaunch.forEach { $0.window?.makeKeyAndOrderFront(nil) } }
+        if !windowsHeldBack && !openedDocument && controllers.isEmpty && asked == nil && !opens.contains(where: { $0["split"] != "1" }) {
             open(tabbedInto: nil, command: launch.command, cols: launch.cols, rows: launch.rows)
         }
         if let asked {
@@ -134,7 +156,54 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         // cooperative activation would leave the window behind (or in Stage
         // Manager's strip). Not a restart into an update while you were in
         // another app: it opens behind that one, and stays there.
-        if !CommandLine.arguments.contains(Updater.relaunchedInBackground) { activate() }
+        // Held back, it stays behind, as a launch at login would.
+        if !CommandLine.arguments.contains(Updater.relaunchedInBackground) && !windowsHeldBack { activate() }
+    }
+
+    /// Whether a launch leaves the windows for later (`initial-window =
+    /// false`): not for a one-off run, a window asked for, or an update's
+    /// restart from a Libertty with windows open (`relaunchedWithWindows`).
+    static func holdsWindowsBack(initialWindow: Bool, oneShot: Bool, asked: Bool, arguments: [String]) -> Bool {
+        !initialWindow && !oneShot && !asked && !arguments.contains(Updater.relaunchedWithWindows)
+    }
+
+    /// The windows launch held back (`initial-window = false`), back as they
+    /// were: whether any came. Once only; after it, windows are saved again.
+    @discardableResult
+    private func takeBackHeldWindows() -> Bool {
+        guard windowsHeldBack else { return false }
+        windowsHeldBack = false
+        restoreWindows()
+        return !controllers.isEmpty
+    }
+
+    /// A window asked for with nothing in it (the Dock icon, the menu bar's
+    /// Open Libertty, New Window, a hotkey): the ones launch held back if it
+    /// did, else a new one.
+    private func openWindowAsked() {
+        if takeBackHeldWindows() {
+            frontController?.window?.makeKeyAndOrderFront(nil)
+            return
+        }
+        open(tabbedInto: nil)
+    }
+
+    /// `macos-hidden`: in the Dock and ⌘-Tab (a regular app), or not (an
+    /// accessory, its icon in the menu bar instead). A change while in front
+    /// keeps the window that had the keyboard, and the menu bar follows: the
+    /// app goes back and forth once, as macOS shows a policy change only then.
+    private func applyDockPresence(_ config: Config) {
+        let hide = config.macosHidden == .always
+        guard hide != hiddenFromDock else { return }
+        hiddenFromDock = hide
+        let wasActive = NSApp.isActive, key = NSApp.keyWindow
+        NSApp.setActivationPolicy(hide ? .accessory : .regular)
+        guard launched, wasActive, !Probe.running else { return }
+        NSApp.deactivate()
+        DispatchQueue.main.async {
+            NSApp.activate(ignoringOtherApps: true)
+            key?.makeKeyAndOrderFront(nil)
+        }
     }
 
     /// The layout to bring back: the file, unless this Mac's liberttyd holds
@@ -193,7 +262,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     }
 
     private func saveWindows() {
-        guard !oneShot else { return }
+        // (Held back, the layout waits as it was for the windows to come back.)
+        guard !oneShot, !windowsHeldBack else { return }
         if ConfigStore.shared.config.windowSaveState == .never {
             if !controllers.isEmpty || FileManager.default.fileExists(atPath: Restoration.url.path) {
                 Restoration.save([])
@@ -411,7 +481,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         // Only when there's no window at all: minimized ones count as none
         // visible, and AppKit brings one of them back itself (as Ghostty lets it).
-        if !flag, controllers.isEmpty { open(tabbedInto: nil) }
+        if !flag, controllers.isEmpty { openWindowAsked() }
         return true
     }
 
@@ -434,7 +504,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         if NSApp.appearance?.name != appearance?.name { NSApp.appearance = appearance }
         if launched { updateKeepAwake() }
         if launched, !oneShot { MainActor.assumeIsolated { UpdateController.shared.restartSettingChanged() } }
-        if launched, !oneShot { MainActor.assumeIsolated { MenuBarIcon.shared.apply(store.config.menuBarIcon) } }
+        if launched, !oneShot { MainActor.assumeIsolated { MenuBarIcon.shared.apply(store.config.showsMenuBarIcon) } }
+        if launched, !oneShot { applyDockPresence(store.config) }
         if launched, !oneShot { MainActor.assumeIsolated { WebAccess.shared.apply(store.config) } }
         let keybinds = store.keybinds
         // Key modes: a mode the new keybinds no longer define takes its frame
@@ -460,7 +531,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     // MARK: Windows
 
     @objc func newWindow(_ sender: Any?) {
-        open(tabbedInto: nil)
+        openWindowAsked()
     }
 
     /// The tab bar's "+": a new tab in the key window's tab group.
@@ -506,6 +577,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     @discardableResult
     private func open(tabbedInto host: NSWindow?, command: String? = nil, cols: Int? = nil, rows: Int? = nil,
                       workingDirectory: String? = nil) -> TerminalWindowController? {
+        // The first window since a launch that held them back brings them back too.
+        takeBackHeldWindows()
         // A tab goes into that window's sidebar.
         if let host = controller(for: host) {
             let tab = host.newTab(command: command, workingDirectory: workingDirectory)
@@ -807,7 +880,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         case .toggleVisibility:
             toggleVisibility()
         case .newWindow:
-            open(tabbedInto: nil)
+            openWindowAsked()
             activate()
         case .toggleQuickTerminal:
             // Its own panel: no window to bring forward (that would also take
@@ -837,6 +910,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
 
     private func showFrontWindow() {
         NSApp.unhide(nil)
+        takeBackHeldWindows()
         guard let window = frontController?.window ?? controllers.last?.window else {
             open(tabbedInto: nil)
             return activate()
@@ -1049,13 +1123,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             return controller?.canMoveSelectedTabOut == true
         case .unparkSurface:
             return controller?.parkedPanes.isEmpty == false
-        case .closeWorkspace, .nextWorkspace, .previousWorkspace:
+        case .closeWorkspace, .nextWorkspace, .previousWorkspace, .moveTabToWorkspace:
             return (controller?.workspaceNames.count ?? 0) > 1
         case .floatSurface:
             let floating = controller?.hasFloatingPane == true
             item.title = floating ? "Bring Back Floating Pane" : "Float Pane"
             return floating || controller?.canParkFocusedPane == true
-        case .newWindow, .newTab, .closeAllWindows, .toggleVisibility, .openSettings, .openConfig, .reloadConfig, .openThemeEditor, .quit:
+        case .newWindow, .newTab, .closeAllWindows, .toggleVisibility, .openSettings, .openConfig, .reloadConfig, .openThemeEditor, .quit,
+             .copyDebugInfo:
             return true
         default:
             return controller != nil
@@ -1152,6 +1227,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         item("Close Window", .closeWindow, in: file)
         item("Close All Windows", .closeAllWindows, in: file)
         file.addItem(.separator())
+        item("Close Other Panes", .closeOtherPanes, in: file)
+        item("Close Other Tabs", .closeOtherTabs, in: file)
+        file.addItem(.separator())
         // To whatever has the keyboard: a document in the editor saves (DocumentView.saveDocument).
         item("Save", selector: #selector(DocumentView.saveDocument(_:)), key: "s", symbol: "square.and.arrow.down", in: file)
         file.addItem(.separator())
@@ -1170,6 +1248,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         item("Attach from Photos…", .insertPhoto, symbol: "photo.badge.plus", in: edit)
         item("Select All", .selectAll, selector: #selector(NSResponder.selectAll(_:)), in: edit)
         item("Copy Output of Last Command", .copyCommandOutput, symbol: "text.append", in: edit)
+        item("Copy Pane ID", .copyPaneID, symbol: "doc.on.doc", in: edit)
         item("Copy Mode", .toggleCopyMode, symbol: "character.cursor.ibeam", in: edit)
         item("Hint Mode", .toggleHintMode, symbol: "character.textbox", in: edit)
         item("Compose Prompt…", .toggleComposer, symbol: "square.and.pencil", in: edit)
@@ -1210,7 +1289,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             customizeItem.image = LineIcons.image("slider.horizontal.3", description: "Customize View")
         }
         for (title, key) in [("Color Scheme", "window-theme"), ("Tab Style", "tab-bar"), ("Pane Style", "pane-style"),
-                             ("Interface Style", "interface-style")] {
+                             ("Interface Style", "interface-style"), ("Toolbar", "toolbar")] {
             let choices = NSMenu(title: title)
             customize.addItem(withTitle: title, action: nil, keyEquivalent: "").submenu = choices
             for option in SettingsRegistry.item(key)?.options ?? [] {
@@ -1269,6 +1348,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         window.addItem(withTitle: Self.movePaneMenuTitle, action: nil, keyEquivalent: "").submenu = movePane
         item("Move Pane to New Window", .moveSurfaceToNewWindow, symbol: "macwindow.badge.plus", in: window)
         item("Move Tab to New Window", .moveTabToNewWindow, symbol: "uiwindow.split.2x1", in: window)
+        item("Move Tab Left", .moveTab(-1), symbol: "arrow.left.arrow.right", in: window)
+        item("Move Tab Right", .moveTab(1), in: window)
+        item("Move Tab to Next Workspace", .moveTabToWorkspace(.next), symbol: "square.stack.3d.up", in: window)
+        item("Move Tab to Previous Workspace", .moveTabToWorkspace(.previous), in: window)
         window.addItem(.separator())
         item("New Workspace…", .newWorkspace, symbol: "square.stack.3d.up", in: window)
         item("Rename Workspace…", .renameWorkspace, in: window)
@@ -1306,6 +1389,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         item("Libertty Help", selector: #selector(showHelp(_:)), key: "?", in: help).target = self
         item("Get Started with Libertty…", selector: #selector(showWelcome(_:)), in: help).target = self
         item("Migrate Keybindings with an Agent…", selector: #selector(showMigrationPrompt(_:)), in: help).target = self
+        help.addItem(.separator())
+        item("Copy Debug Info", .copyDebugInfo, symbol: "info.circle", in: help)
         NSApp.helpMenu = help
 
         return main

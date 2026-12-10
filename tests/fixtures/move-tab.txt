@@ -1,0 +1,95 @@
+# Move Tab (move_tab:N, Ghostty's): the tab in front goes N places along
+# the tabs as they're listed — round again past either end — and stays in
+# front, the sidebar following. Alone in its list: a beep, nothing moves.
+# (tab:N selects the Nth tab as listed, and move_tab moves the tab in
+# front: each move here is made from the tab it moves, named THREE.)
+key:cmd+shift+r
+wait:0.4
+type:ONE
+key:enter
+wait:0.4
+tab:new
+wait:0.5
+key:cmd+shift+r
+wait:0.4
+type:TWO
+key:enter
+wait:0.4
+tab:new
+wait:0.5
+key:cmd+shift+r
+wait:0.4
+type:THREE
+key:enter
+wait:0.4
+# ONE TWO THREE, the third in front.
+expect-selected:THREE
+expect-tab-count:3
+tab:1
+expect-selected:ONE
+tab:3
+expect-selected:THREE
+# Back a place: ONE THREE TWO, the third in front at place 2.
+action:move_tab:-1
+expect-selected:THREE
+tab:1
+expect-selected:ONE
+tab:2
+expect-selected:THREE
+tab:3
+expect-selected:TWO
+# On a place, from the third: ONE TWO THREE again.
+tab:2
+action:move_tab:1
+expect-selected:THREE
+tab:1
+expect-selected:ONE
+tab:2
+expect-selected:TWO
+tab:3
+expect-selected:THREE
+# A place on from the last: round to the first, THREE ONE TWO.
+action:move_tab:1
+expect-selected:THREE
+tab:1
+expect-selected:THREE
+tab:2
+expect-selected:ONE
+tab:3
+expect-selected:TWO
+# Two places back from the first: ONE THREE TWO.
+tab:1
+action:move_tab:-2
+expect-selected:THREE
+tab:1
+expect-selected:ONE
+tab:2
+expect-selected:THREE
+tab:3
+expect-selected:TWO
+# Seven places on (one more than the tabs): round the three, one place on:
+# ONE TWO THREE.
+tab:2
+action:move_tab:7
+expect-selected:THREE
+expect-tab-count:3
+tab:1
+expect-selected:ONE
+tab:2
+expect-selected:TWO
+tab:3
+expect-selected:THREE
+# With no other tab in the workspace, there's nowhere to go: a beep, and it
+# stays where it is.
+action:close_other_tabs
+wait:0.6
+expect-tab-count:1
+expect-selected:THREE
+action:move_tab:1
+expect-selected:THREE
+# The keyboard is in the terminal still.
+type:echo MOVE-TAB-OK
+key:enter
+wait:0.6
+expect:MOVE-TAB-OK
+shot:move-tab.png

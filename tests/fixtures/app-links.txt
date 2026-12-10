@@ -1,0 +1,44 @@
+# A program's link to another app (vscode:, slack:, zoommtg:) with the
+# default app-links = ask: ⌘-click asks first; Cancel opens nothing, Open
+# opens it. Web links open at once, as before. (A probe opens nothing
+# outside Libertty: it notes what would have gone, in order:
+# expect-opened.) Run with
+# a config folder of its own, @CFG@, empty to start with.
+type:printf '\033]8;;vscode://file/tmp/x.txt\033\\EDITOR-LINK\033]8;;\033\\ and \033]8;;https://example.com/\033\\WEB-LINK\033]8;;\033\\\n'
+key:enter
+wait:0.6
+expect:EDITOR-LINK and WEB-LINK
+expect-opened:-
+link-click:WEB-LINK
+wait:0.3
+expect-sheet:no
+expect-opened:https://example.com/
+link-click:EDITOR-LINK
+wait:0.4
+expect-sheet-text:vscode://file/tmp/x.txt
+sheet:Cancel
+wait:0.3
+expect-opened:https://example.com/
+link-click:EDITOR-LINK
+wait:0.4
+sheet:Open
+wait:0.3
+expect-opened:https://example.com/ | vscode://file/tmp/x.txt
+# allow: it opens without a question.
+shell:printf 'app-links = allow\n' > @CFG@/config
+wait:0.8
+link-click:EDITOR-LINK
+wait:0.4
+expect-sheet:no
+expect-opened:https://example.com/ | vscode://file/tmp/x.txt | vscode://file/tmp/x.txt
+# deny: never — a beep, nothing opens, nothing asked.
+shell:printf 'app-links = deny\n' > @CFG@/config
+wait:0.8
+link-click:EDITOR-LINK
+wait:0.4
+expect-sheet:no
+expect-opened:https://example.com/ | vscode://file/tmp/x.txt | vscode://file/tmp/x.txt
+# Web links open whatever app-links says.
+link-click:WEB-LINK
+wait:0.3
+expect-opened:https://example.com/ | vscode://file/tmp/x.txt | vscode://file/tmp/x.txt | https://example.com/

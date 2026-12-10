@@ -24,6 +24,11 @@ enum ActionDispatcher {
         case .closeTab: controller?.closeSelectedTab()
         case .closeWindow: controller?.closeWindowAndTabs()
         case .closeAllWindows: app?.closeAllWindows()
+        // Nothing else to close: a beep, and the key is taken all the same.
+        case .closeOtherTabs: controller?.closeOtherTabs()
+        case .closeOtherPanes: controller?.closeOtherPanes()
+        case .moveTab(let n): controller?.moveSelectedTab(by: n)
+        case .moveTabToWorkspace(let target): controller?.moveSelectedTab(toWorkspace: target)
         case .previousTab: controller?.selectTab(offset: -1)
         case .nextTab: controller?.selectTab(offset: 1)
         case .gotoTab(let n): controller?.selectTab(n)
@@ -74,6 +79,7 @@ enum ActionDispatcher {
         case .searchSelection: controller?.searchSelection()
         case .navigateSearch(let next): controller?.findNext(older: next)
         case .toggleSidebar: controller?.toggleSidebar()
+        case .revealToolbar: controller?.revealToolbar()
         case .toggleInspector: controller?.toggleInspector()
         case .toggleFullscreen: (view?.window ?? controller?.window)?.toggleFullScreen(nil)
         case .toggleVisibility: app?.toggleVisibility()
@@ -154,6 +160,16 @@ enum ActionDispatcher {
         case .togglePromptQueue: ComposerController.toggle(in: view, queue: true)
         case .forkConversation(let place): controller?.forkConversation(of: view, into: place)
         case .copyCommandOutput: controller?.copyLastCommandOutput()
+        case .copyPaneID:
+            // The terminal with the keyboard, or the split's focused one.
+            guard let pane = view ?? controller?.selectedTab.focusedPane, let id = pane.session.persistentID else {
+                NSSound.beep()
+                return false
+            }
+            let board = TerminalView.clipboard
+            board.clearContents()
+            board.setString(id, forType: .string)
+        case .copyDebugInfo: DebugInfo.copy()
         case .toggleCopyMode:
             guard let view else { return false }
             view.toggleCopyMode()

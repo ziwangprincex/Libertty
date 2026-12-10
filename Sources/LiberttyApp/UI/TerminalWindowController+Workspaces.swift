@@ -55,6 +55,46 @@ extension TerminalWindowController {
         switchWorkspace(to: (activeWorkspace + offset + workspaces.count) % workspaces.count)
     }
 
+    /// `move_tab_to_workspace` (Rex's Move Tab to Next/Previous Session):
+    /// the tab in front goes to the end of another workspace's tabs, its
+    /// programs running on, and the window follows it there. The workspace's
+    /// last terminal tab takes the documents opened beside it along (they
+    /// can't stay on their own), and the workspace, empty, ends — nothing
+    /// in it stops. With one workspace, or the tab already there: a beep.
+    func moveSelectedTab(toWorkspace target: Action.WorkspaceTarget) {
+        let from = activeWorkspace, count = workspaces.count
+        let to = switch target {
+        case .next: Self.wrapped(from + 1, count: count)
+        case .previous: Self.wrapped(from - 1, count: count)
+        case .number(let n): n - 1
+        }
+        guard count > 1, workspaces.indices.contains(to), to != from else { return NSSound.beep() }
+        dismissOverview()
+        if area.findBar.isHidden == false { _ = endSearch() }
+        let tab = selectedTab
+        let staysTerminal = tabs.contains { $0 !== tab && $0.isTerminal }
+        let moving = tab.isTerminal && !staysTerminal ? [tab] + tabs.filter { $0 !== tab } : [tab]
+        workspaces[to].tabs += moving
+        workspaces[to].selected = tab
+        if tab.isTerminal { workspaces[to].terminal = tab }
+        if moving.count < tabs.count {
+            // What the workspace shows instead: the next tab as listed, else the one before.
+            let i = tabs.firstIndex { $0 === tab } ?? 0
+            let next = SidebarGroups.successor(of: i, in: tabOrderAsListed).map { tabs[$0] }
+            tabs.removeAll { $0 === tab }
+            selectedTab = next ?? tabs[min(i, tabs.count - 1)]
+            if terminalTab === tab, let other = tabs.last(where: \.isTerminal) { terminalTab = other }
+            switchWorkspace(to: to)
+        } else {
+            // Every tab went: the workspace ends, its programs running on in the other.
+            switchWorkspace(to: to)
+            let gone = workspaces[from].id
+            workspaces.removeAll { $0.id == gone }
+            if from < activeWorkspace { activeWorkspace -= 1 }
+            updateSidebar(force: true)
+        }
+    }
+
     /// A workspace of its own: a new shell in the focused pane's folder.
     /// `name` empty: "Workspace N".
     @discardableResult

@@ -134,6 +134,32 @@ enum Typeface {
     static let hint = NSFont.monospacedSystemFont(ofSize: 11.5, weight: .regular)
 }
 
+/// The sidebar's tab rows at `sidebar-font-size` (Rex's sidebar text
+/// size): the tabs' names, their second lines and the groups' headers, and
+/// the rows' heights with them, all scaled from Tern's sizes (13.5 for a name).
+enum SidebarText {
+    static let defaultSize: CGFloat = 13.5
+    /// Set by the windows from the config (every sidebar shows the same).
+    static var size: CGFloat = defaultSize {
+        didSet {
+            guard size != oldValue else { return }
+            row = Typeface.ui(size)
+            secondary = Typeface.ui(scaled(12.5, whole: false))
+            groupHeader = Typeface.ui(scaled(11.5, whole: false), .semibold)
+        }
+    }
+    static var scale: CGFloat { size / defaultSize }
+    private(set) static var row = Typeface.row
+    private(set) static var secondary = Typeface.secondary
+    private(set) static var groupHeader = Typeface.ui(11.5, .semibold)
+
+    /// `points` at the sidebar's text size: whole points for a height or a
+    /// gap (a row between pixels blurs), halves for a font.
+    static func scaled(_ points: CGFloat, whole: Bool = true) -> CGFloat {
+        whole ? (points * scale).rounded() : (points * scale * 2).rounded() / 2
+    }
+}
+
 struct RGB: Equatable {
     var r: UInt8, g: UInt8, b: UInt8
     init(_ r: UInt8, _ g: UInt8, _ b: UInt8) { (self.r, self.g, self.b) = (r, g, b) }

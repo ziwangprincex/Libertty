@@ -76,6 +76,15 @@ struct UpdaterTests {
         #expect(asked.hasSuffix("/usr/bin/open \"$0\"") && !asked.contains(Updater.relaunchedInBackground))
     }
 
+    /// Windows open when the update restarts Libertty are open after it, even
+    /// with initial-window = false: the new one is told so.
+    @Test func aRestartWithWindowsSaysSo() {
+        let asked = Updater.relaunchScript(pid: 42, inBackground: false, withWindows: true)
+        #expect(asked.hasSuffix("/usr/bin/open \"$0\" --args \(Updater.relaunchedWithWindows)"))
+        let quiet = Updater.relaunchScript(pid: 42, inBackground: true, withWindows: true)
+        #expect(quiet.hasSuffix("/usr/bin/open -g \"$0\" --args \(Updater.relaunchedInBackground) \(Updater.relaunchedWithWindows)"))
+    }
+
     /// The feed isn't signed: its notes' links open only on the releases'
     /// own site, over https; the rest show as text.
     @MainActor @Test func theNotesLinkOnlyToTheReleasesSite() {

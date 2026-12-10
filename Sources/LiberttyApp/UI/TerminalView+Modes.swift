@@ -192,7 +192,10 @@ extension TerminalView {
             _ = controller.endSearch()
         }
         if let copied {
-            if !written { writeClipboard(copied) }
+            if !written {
+                writeClipboard(copied)
+                shineCopied()
+            }
             flashModeTag(L10n.t("Copied"))
             announce(L10n.t("Copied"))
         } else {

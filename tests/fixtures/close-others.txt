@@ -1,0 +1,95 @@
+# Close Other Tabs / Close Other Panes (Rex's): the tab in front stays and
+# the window's (its workspace's) other tabs go; of a split, the focused pane
+# stays. A program still running in what would close is asked about first,
+# once, as closing it alone would be. Nothing else to close: a beep.
+# (The tabs are named with ⌘⇧R so that, until the last part, no program
+# runs in them to ask about.)
+key:cmd+shift+r
+wait:0.4
+type:OLD-ONE
+key:enter
+wait:0.4
+tab:new
+wait:0.5
+key:cmd+shift+r
+wait:0.4
+type:OLD-TWO
+key:enter
+wait:0.4
+tab:new
+wait:0.5
+key:cmd+shift+r
+wait:0.4
+type:KEEP
+key:enter
+wait:0.4
+expect-tab-count:3
+# From the middle of the list: the ones on both sides go.
+tab:2
+expect-selected:OLD-TWO
+tab:3
+expect-selected:KEEP
+action:close_other_tabs
+wait:0.8
+expect-tab-count:1
+expect-selected:KEEP
+expect-tab-not:OLD-ONE
+expect-tab-not:OLD-TWO
+# Alone in the window: a beep, and it stays.
+action:close_other_tabs
+wait:0.3
+expect-tab-count:1
+# A split of three, the second pane focused: the other two go.
+key:cmd+d
+wait:0.6
+key:cmd+shift+d
+wait:0.6
+expect-panes:3
+action:goto_split:previous
+wait:0.3
+expect-focus:2
+action:close_other_panes
+wait:0.8
+expect-panes:1
+expect-focus:1
+# Alone in its split: a beep, nothing else changes.
+action:close_other_panes
+wait:0.3
+expect-panes:1
+expect-tab-count:1
+# Undo brings both back: one close, one undo.
+undo:go
+wait:0.8
+expect-panes:3
+# Without liberttyd (this probe runs its own shells) a pane has no session
+# ID: Copy Pane ID beeps and copies nothing (the empty text: `()`).
+action:copy_pane_id
+wait:0.3
+expect-clipboard-matches:()
+# A program still running in a pane that would close is asked about:
+# Cancel leaves every pane.
+type:sleep 600
+key:enter
+wait:1.0
+action:goto_split:previous
+wait:0.3
+action:close_other_panes
+wait:0.8
+expect-sheet-text:A program is still running and will be ended.
+sheet:Cancel
+wait:0.4
+expect-panes:3
+# And in a tab that would close: Close ends it.
+tab:new
+wait:0.5
+action:close_other_tabs
+wait:0.8
+expect-sheet-text:A program is still running and will be ended.
+sheet:Close
+wait:0.8
+expect-tab-count:1
+type:echo CLOSE-OTHERS-OK
+key:enter
+wait:0.6
+expect:CLOSE-OTHERS-OK
+shot:close-others.png

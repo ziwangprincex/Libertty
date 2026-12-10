@@ -117,6 +117,20 @@ final class TerminalAreaView: NSView {
 
     /// The least room between the bottom band's tabs and the column's sides.
     static let stripMargin: CGFloat = 6
+
+    /// Where notification cards may go: over the panes, under their headers
+    /// (and the window's buttons, while those share the panes' top row).
+    var cardRegion: NSRect {
+        guard let content else { return bounds }
+        var frame = content.frame
+        if let split = Self.split(in: content), split.views.contains(where: split.showsHeader(for:)) {
+            frame.size.height -= min(frame.height, PaneHeader.height)
+        }
+        return frame
+    }
+
+    /// After each layout (the notification cards keep to `cardRegion`).
+    var onLayout: (() -> Void)?
     /// What the window's buttons take of a document's top, sharing its row:
     /// a pane header's height, as a split gives them.
     static var buttonsRow: CGFloat { PaneHeader.height }
@@ -176,6 +190,7 @@ final class TerminalAreaView: NSView {
                 : (max(bandClearance, (bandViews.left?.frame.maxX ?? 0) + 4) - frame.minX,
                    bandViews.right.map { frame.maxX - ($0.frame.minX - 4) } ?? 0)
         }
+        onLayout?()
         // The find bar only needs a frame while it's shown, and room for one.
         guard !findBar.isHidden, bounds.width > 120 else { return }
         let size = findBar.fittingSize
@@ -224,6 +239,35 @@ final class FrameSplitView: NSSplitView {
         // Always under everything the split view adds (its items, AppKit's own).
         if subview !== backdrop, backdrop.superview === self, subviews.first !== backdrop {
             addSubview(backdrop, positioned: .below, relativeTo: nil)
+        }
+        // The overlays over them all, in their order.
+        if !overlays.contains(where: { $0 === subview }), let last = overlays.last, subviews.last !== last {
+            overlays.forEach { addSubview($0, positioned: .above, relativeTo: nil) }
+        }
+    }
+
+    /// Views over the columns, frontmost last: the toolbar shown over the
+    /// panes, the strip at the top edge that shows it, notification cards.
+    /// Each spans the window's width; `place` sets how high and where.
+    var overlays: [NSView] = [] {
+        didSet {
+            for view in oldValue where !overlays.contains(where: { $0 === view }) { view.removeFromSuperview() }
+            overlays.forEach { addSubview($0, positioned: .above, relativeTo: nil) }
+            needsLayout = true
+        }
+    }
+
+    override func layout() {
+        super.layout()
+        backdrop.frame = bounds
+        // The split view is flipped: its top is y = 0.
+        for view in overlays {
+            let height: CGFloat = switch view {
+            case is ToolbarOverlay: WindowChrome.bandHeight
+            case is ToolbarEdge: ToolbarEdge.depth
+            default: bounds.height
+            }
+            view.frame = NSRect(x: 0, y: isFlipped ? 0 : bounds.height - height, width: bounds.width, height: height)
         }
     }
 

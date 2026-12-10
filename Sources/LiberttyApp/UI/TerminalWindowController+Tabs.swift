@@ -58,9 +58,14 @@ extension TerminalWindowController {
         if config.sidebarShowHiddenFiles != old.sidebarShowHiddenFiles || config.sidebarFiles != old.sidebarFiles {
             updateSidebar(force: true)
         }
-        if config.sidebarGroup != old.sidebarGroup { updateSidebar() }
-        // The minimized floating panes' capsules to their corner.
+        // (The rows' one line or two, and their text size, are theirs to lay out.)
+        if config.sidebarGroup != old.sidebarGroup || config.sidebarRows != old.sidebarRows
+            || config.sidebarFontSize != old.sidebarFontSize {
+            updateSidebar()
+        }
+        // The minimized floating panes' capsules to their corner; notification cards to theirs.
         if config.floatingMinimizedCorner != old.floatingMinimizedCorner { syncAllFloats() }
+        notificationCards.corner = config.notificationPosition
         if config.tabBar != old.tabBar {
             arrangeColumns()
             updateTitleVisibility()
@@ -260,6 +265,27 @@ extension TerminalWindowController {
         updateSidebar()
     }
 
+    /// `move_tab:N` (Ghostty's): the tab in front `offset` places along the
+    /// tabs as they're listed, round again past either end. In a grouped
+    /// sidebar it moves among its group's tabs, as the sidebar's Move Up and
+    /// Down do: a tab's group is its project's or machine's, not a place in
+    /// a list. The tab stays in front. Nowhere to go (it's alone): a beep.
+    func moveSelectedTab(by offset: Int) {
+        guard let i = tabs.firstIndex(where: { $0 === selectedTab }) else { return }
+        let mode = sidebarGrouping
+        let group = mode == .none ? Array(tabs.indices)
+            : SidebarGroups.groups(mode, places: tabs.map(place(of:)), elsewhere: []).first { $0.tabs.contains(i) }?.tabs
+                ?? Array(tabs.indices)
+        guard group.count > 1, let k = group.firstIndex(of: i) else { return NSSound.beep() }
+        let to = Self.wrapped(k + offset, count: group.count)
+        guard to != k else { return }
+        // (Before the `to`th of the group, counted with the tab still in it.)
+        moveTab(i, within: group, before: to > k ? to + 1 : to)
+    }
+
+    /// `index` round into 0..<count, either way (-1 is the last).
+    static func wrapped(_ index: Int, count: Int) -> Int { ((index % count) + count) % count }
+
     /// The name a tab was given (empty: it names itself).
     func tabNameOverride(at index: Int) -> String {
         tabs.indices.contains(index) ? tabs[index].titleOverride : ""
@@ -298,6 +324,15 @@ extension TerminalWindowController {
     func closeSelectedTab() {
         guard let i = tabs.firstIndex(where: { $0 === selectedTab }) else { return }
         closeTab(at: i)
+    }
+
+    /// `close_other_tabs`: every tab but the one in front, as its menu's
+    /// Close Other Tabs does. None to close: a beep.
+    func closeOtherTabs() {
+        guard let i = tabs.firstIndex(where: { $0 === selectedTab }),
+              tabs.contains(where: { $0 !== selectedTab && (selectedTab.isTerminal || $0 !== terminalTab) })
+        else { return NSSound.beep() }
+        closeOtherTabs(keeping: i)
     }
 
     func closeOtherTabs(keeping index: Int) {

@@ -226,10 +226,16 @@ enum Action: Equatable {
     enum SplitTarget: Equatable { case direction(Direction), previous, next }
     /// Where Fork Conversation puts the fork.
     enum ForkPlace: String, CaseIterable { case split, tab, window }
+    /// Which workspace Move Tab to Workspace sends the tab to: the next or
+    /// previous one (round at the ends), or workspace N.
+    enum WorkspaceTarget: Equatable { case next, previous, number(Int) }
 
     case newWindow, newTab, newSplit(Direction), newSplitAuto
-    case closeSurface, closeTab, closeWindow, closeAllWindows
+    case closeSurface, closeTab, closeWindow, closeAllWindows, closeOtherTabs, closeOtherPanes
     case previousTab, nextTab, gotoTab(Int), lastTab
+    /// Ghostty's `move_tab:N`: the tab in front N places along (negative:
+    /// back), round again past either end.
+    case moveTab(Int), moveTabToWorkspace(WorkspaceTarget)
     case gotoSplit(SplitTarget), resizeSplit(Direction, Int), swapSplit(Direction), equalizeSplits, toggleSplitZoom
     case increaseFontSize(Double), decreaseFontSize(Double), resetFontSize
     case copyToClipboard, pasteFromClipboard, selectAll, clearScreen, resetInputModes
@@ -240,6 +246,8 @@ enum Action: Equatable {
     case promptSurfaceTitle, promptTabTitle, toggleReadonly
     case startSearch, endSearch, searchSelection, navigateSearch(next: Bool)
     case toggleSidebar, toggleInspector, toggleMarkdownSource, toggleEditor
+    /// `toolbar = hover | hidden`: the window's top row over the panes for a moment.
+    case revealToolbar
     case toggleFullscreen, toggleVisibility, toggleWindowFloatOnTop, resetWindowSize, toggleSecureInput
     case toggleCommandPalette, toggleQuickTerminal, toggleTabOverview, connectToHost, togglePictureInPicture
     /// Focus history: back to where focus was (`focus_back`, further each
@@ -252,6 +260,9 @@ enum Action: Equatable {
     case newWorkspace, renameWorkspace, closeWorkspace, nextWorkspace, previousWorkspace, gotoWorkspace(Int)
     case openGit, openBrowser, focusAddress, openTasks, newCanvas, openProfiler, openBoard, openPlugins, openScreen
     case toggleBroadcastInput, toggleTabMute, toggleTabUnread, copyCommandOutput, writeScrollbackFile(String), writeSelectionFile(String)
+    /// The focused pane's session ID ($LIBERTTY_SESSION) / what to say in a
+    /// bug report (DebugInfo), to the clipboard.
+    case copyPaneID, copyDebugInfo
     case toggleCopyMode, toggleHintMode, quickLook
     case showCompletions, clearAutocompleteHistory
     case undo, redo
@@ -273,6 +284,7 @@ enum Action: Equatable {
         ("new_window", .newWindow), ("new_tab", .newTab),
         ("close_surface", .closeSurface), ("close_tab", .closeTab), ("close_window", .closeWindow),
         ("close_all_windows", .closeAllWindows),
+        ("close_other_tabs", .closeOtherTabs), ("close_other_panes", .closeOtherPanes),
         ("previous_tab", .previousTab), ("next_tab", .nextTab), ("last_tab", .lastTab),
         ("equalize_splits", .equalizeSplits), ("toggle_split_zoom", .toggleSplitZoom),
         ("reset_font_size", .resetFontSize),
@@ -285,7 +297,7 @@ enum Action: Equatable {
         ("prompt_surface_title", .promptSurfaceTitle), ("prompt_tab_title", .promptTabTitle),
         ("toggle_readonly", .toggleReadonly),
         ("start_search", .startSearch), ("end_search", .endSearch), ("search_selection", .searchSelection),
-        ("toggle_sidebar", .toggleSidebar), ("toggle_inspector", .toggleInspector),
+        ("toggle_sidebar", .toggleSidebar), ("toggle_inspector", .toggleInspector), ("reveal_toolbar", .revealToolbar),
         ("toggle_markdown_source", .toggleMarkdownSource), ("toggle_editor", .toggleEditor),
         ("toggle_fullscreen", .toggleFullscreen), ("toggle_visibility", .toggleVisibility),
         ("toggle_window_float_on_top", .toggleWindowFloatOnTop), ("reset_window_size", .resetWindowSize),
@@ -302,6 +314,7 @@ enum Action: Equatable {
         ("open_git", .openGit), ("open_browser", .openBrowser), ("focus_address", .focusAddress), ("open_tasks", .openTasks), ("new_canvas", .newCanvas), ("open_profiler", .openProfiler), ("open_board", .openBoard), ("open_plugins", .openPlugins), ("open_screen", .openScreen),
         ("toggle_picture_in_picture", .togglePictureInPicture),
         ("toggle_broadcast_input", .toggleBroadcastInput), ("toggle_tab_mute", .toggleTabMute), ("toggle_tab_unread", .toggleTabUnread), ("copy_command_output", .copyCommandOutput),
+        ("copy_pane_id", .copyPaneID), ("copy_debug_info", .copyDebugInfo),
         ("toggle_copy_mode", .toggleCopyMode), ("toggle_hint_mode", .toggleHintMode),
         ("quick_look", .quickLook),
         ("show_completions", .showCompletions), ("clear_autocomplete_history", .clearAutocompleteHistory),
@@ -338,6 +351,14 @@ enum Action: Equatable {
             guard let a = arg?.trimmingCharacters(in: .whitespaces).lowercased(), let activity = TabActivity(rawValue: a) else { return nil }
             self = .showTabs(activity)
         case "move_surface_to_tab": guard let n = integer(), n > 0 else { return nil }; self = .moveSurfaceToTab(n)
+        // Ghostty's: an offset, not a place (goto_tab is for places).
+        case "move_tab": guard let n = integer(), n != 0 else { return nil }; self = .moveTab(n)
+        case "move_tab_to_workspace":
+            switch arg?.trimmingCharacters(in: .whitespaces).lowercased() {
+            case "next": self = .moveTabToWorkspace(.next)
+            case "previous": self = .moveTabToWorkspace(.previous)
+            default: guard let n = integer(), n > 0 else { return nil }; self = .moveTabToWorkspace(.number(n))
+            }
         case "focus_back", "focus_forward", "focus_recent":
             // Without an argument: from pane to pane.
             guard let level = FocusHistory.Level(rawValue: arg?.trimmingCharacters(in: .whitespaces).lowercased() ?? "pane")
@@ -408,6 +429,10 @@ enum Action: Equatable {
         case .gotoWorkspace(let n): return "goto_workspace:\(n)"
         case .showTabs(let activity): return "show_tabs:\(activity.rawValue)"
         case .moveSurfaceToTab(let n): return "move_surface_to_tab:\(n)"
+        case .moveTab(let n): return "move_tab:\(n)"
+        case .moveTabToWorkspace(.next): return "move_tab_to_workspace:next"
+        case .moveTabToWorkspace(.previous): return "move_tab_to_workspace:previous"
+        case .moveTabToWorkspace(.number(let n)): return "move_tab_to_workspace:\(n)"
         case .focusBack(let level): return "focus_back:\(level.rawValue)"
         case .focusForward(let level): return "focus_forward:\(level.rawValue)"
         case .focusRecent(let level): return "focus_recent:\(level.rawValue)"
@@ -453,8 +478,12 @@ enum Action: Equatable {
         ("new_split:right|down|left|up|auto", "Split the focused pane (auto: along its longer side)"),
         ("close_surface", "Close the focused pane (the tab, if it's the last)"), ("close_tab", "Close the tab"),
         ("close_window", "Close the window and all its tabs"), ("close_all_windows", "Close every window"),
+        ("close_other_tabs", "Close every tab of the window (its workspace) but the one in front, asking first about programs still running"),
+        ("close_other_panes", "Close every pane of the split but the focused one, asking first about programs still running; parked and floating panes stay"),
         ("previous_tab", "Select the tab to the left"), ("next_tab", "Select the tab to the right"),
         ("goto_tab:N", "Select tab N"), ("last_tab", "Select the last tab"),
+        ("move_tab:N", "Move the tab in front N places along the tab list (negative: back), round again past either end; in a grouped sidebar, among its group's tabs"),
+        ("move_tab_to_workspace:next|previous|N", "Move the tab in front to the next or previous workspace of the window (or workspace N), and follow it there; the window's last terminal tab takes the documents opened beside it along, and its workspace ends"),
         ("goto_split:left|right|up|down|previous|next", "Focus another pane"),
         ("resize_split:DIRECTION,POINTS", "Move the divider of the focused pane, e.g. resize_split:right,20"),
         ("swap_split:left|right|up|down", "Trade places with the pane on that side (the one goto_split goes to); the keyboard stays with the pane you moved"),
@@ -478,6 +507,7 @@ enum Action: Equatable {
         ("navigate_search:next|previous", "Go to the next (older) or previous match"),
         ("search_selection", "Find the selected text"),
         ("toggle_sidebar", "Show or hide the sidebar (tabs and files)"),
+        ("reveal_toolbar", "With toolbar = hover or hidden: show the window's top row (its buttons, the tabs along the top) over the panes until the pointer leaves it"),
         ("toggle_inspector", "Show or hide the inspector (directory, git, processes, ports)"),
         ("toggle_markdown_source", "Show the open Markdown document's source, or render it again"),
         ("toggle_editor", "Edit the document in front (⌘S saves), or show it as a page again (saving first)"),
@@ -532,6 +562,8 @@ enum Action: Equatable {
         ("undo", "Bring back the pane, tab or window closed last (within undo-timeout)"),
         ("redo", "Close it again"),
         ("copy_command_output", "Copy what the last command printed (needs shell integration)"),
+        ("copy_pane_id", "Copy the focused pane's session ID ($LIBERTTY_SESSION), for libertty +capture, +send and the like"),
+        ("copy_debug_info", "Copy what a bug report needs: Libertty's version, this Mac and macOS, liberttyd's state, and the settings you changed (keybind lines, commands and paths left out)"),
         ("toggle_copy_mode", "Copy mode: move through the screen and scrollback by key (h j k l, w b e, 0 $, gg G, { } prompts, / ? n N find), select (v V ⌃V) and copy (y); Esc leaves"),
         ("toggle_hint_mode", "Label every link, path, commit hash and address on screen: type a label to open it (as ⌘-click does), in capitals to copy it"),
         ("quick_look", "Preview the files and web pages on screen with Quick Look, ← → between them (⇧⌘-click previews one); again closes"),

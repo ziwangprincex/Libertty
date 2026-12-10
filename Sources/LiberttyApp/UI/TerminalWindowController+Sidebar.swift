@@ -106,7 +106,8 @@ extension TerminalWindowController {
     var statusSummary: String {
         "tab=\(status(of: selectedTab)?.state.name ?? "none") dock=\(attentionCount) "
             + "inbox=\(Notifier.shared.inbox.count) unread=\(Notifier.shared.unread) posted=\(Notifier.shared.posted) "
-            + "sounds=\(StatusSound.played.joined(separator: ",")) bounces=\(Notifier.shared.bounces)"
+            + "sounds=\(StatusSound.played.joined(separator: ",")) bounces=\(Notifier.shared.bounces) "
+            + "volume=\(StatusSound.lastVolume.map { String(format: "%g", $0) } ?? "") cards=\(Notifier.shared.cards)"
     }
 
     /// What each sidebar row says (`--ui-probe` checks it).
@@ -170,6 +171,7 @@ extension TerminalWindowController {
         tabStrip.show(workspace: workspaces[activeWorkspace].name, of: workspaces.count)
         sidebar.show(tabsShown: config.tabBar.inSidebar)
         sidebar.show(twoLineRows: config.sidebarRows == "comfortable")
+        sidebar.show(textSize: config.sidebarFontSize)
         let groups = sidebarGroups()
         // (A folded group whose tabs are gone stays folded for when they're
         // back: a folder's repository is found a moment after it shows.)

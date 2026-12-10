@@ -125,7 +125,7 @@ final class PictureInPicture: NSObject, NSWindowDelegate {
 
     private func show() {
         guard let pane else { return }
-        mirror.configure(device: pane.metalDevice, scale: pane.window?.backingScaleFactor ?? 2)
+        mirror.configure(device: pane.metalDevice, scale: pane.window?.backingScaleFactor ?? 2, colorSpace: pane.drawableColorSpace)
         // The bottom right of the screen the pane is on.
         let screen = pane.window?.screen ?? NSScreen.main
         if let visible = screen?.visibleFrame {
@@ -189,9 +189,11 @@ final class MirrorView: NSView {
 
     override func makeBackingLayer() -> CALayer { CAMetalLayer() }
 
-    func configure(device: MTLDevice?, scale: CGFloat) {
+    func configure(device: MTLDevice?, scale: CGFloat, colorSpace: CGColorSpace?) {
         metalLayer.device = device
         metalLayer.pixelFormat = .bgra8Unorm
+        // The pane's frames as they are: their values in its space (window-colorspace).
+        metalLayer.colorspace = colorSpace
         metalLayer.framebufferOnly = true
         metalLayer.contentsGravity = .resize
         metalLayer.contentsScale = scale

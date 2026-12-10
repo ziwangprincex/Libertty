@@ -9,6 +9,11 @@ struct Config: Equatable {
     enum CursorStyle: String, CaseIterable { case block, bar, underline, block_hollow }
     enum OptionAsAlt: String, CaseIterable { case `false`, `true`, left, right }
     enum SaveState: String, CaseIterable { case `default`, never, always }
+    /// A program's link to another app (vscode:, slack:, zoommtg:…): ask
+    /// first, open it, or never (Rex's Links That Open Apps).
+    enum AppLinks: String, CaseIterable { case ask, allow, deny }
+    /// Ghostty's `macos-hidden`: whether Libertty stays out of the Dock and ⌘-Tab.
+    enum MacosHidden: String, CaseIterable { case never, always }
     enum NotifyWhen: String, CaseIterable { case never, unfocused, always }
     enum QuickPosition: String, CaseIterable { case top, bottom, left, right, center }
     /// When panes wear a header (Tern's `pane-headers`).
@@ -26,8 +31,27 @@ struct Config: Equatable {
     enum InterfaceStyle: String, CaseIterable { case classic, glass }
     /// Ghostty's `window-theme`: follow macOS (auto, system) or force light or dark.
     enum WindowTheme: String, CaseIterable { case auto, system, light, dark }
+    /// Ghostty's `window-colorspace`: which color space a terminal's colors are in.
+    enum WindowColorspace: String, CaseIterable {
+        case srgb
+        case displayP3 = "display-p3"
+
+        var cgColorSpace: CGColorSpace {
+            CGColorSpace(name: self == .displayP3 ? CGColorSpace.displayP3 : CGColorSpace.sRGB)!
+        }
+    }
     /// Rex's Animation style.
     enum AnimationStyle: String, CaseIterable { case natural, snappy, off }
+    /// The window's top row (the traffic lights, its buttons, the tabs
+    /// when they're along the top; Rex's Toolbar behavior): always there,
+    /// shown while the pointer is at the window's top edge, or hidden.
+    enum ToolbarMode: String, CaseIterable { case always, hover, hidden }
+    /// Where notifications show: macOS's banners, a card in Libertty's
+    /// window (Rex's floating notifications), or both.
+    enum NotificationStyle: String, CaseIterable { case system, window, both
+        var banners: Bool { self != .window }
+        var cards: Bool { self != .system }
+    }
     enum AutoUpdate: String, CaseIterable { case off, check, download }
     /// Rex's pane styles: cards with room around them, or edge to edge.
     enum PaneStyle: String, CaseIterable { case comfortable, compact }
@@ -121,6 +145,12 @@ struct Config: Equatable {
     /// the theme file says (off unless it says so).
     var paletteGenerate: Bool?
     var paletteHarmonious: Bool?
+    /// Text a program colors itself (24-bit RGB, or palette entries 16–255)
+    /// is drawn in the nearest of the theme's colors (Rex's Force Theme Palette).
+    var forceThemePalette = false
+    /// Ghostty's `window-colorspace`: the terminal's colors as sRGB values
+    /// (default) or as Display P3's, which are more saturated on a wide-gamut screen.
+    var windowColorspace = WindowColorspace.srgb
     var cursorStyle = CursorStyle.block
     var backgroundOpacity: Double = 1
     var backgroundBlur = true
@@ -175,6 +205,15 @@ struct Config: Equatable {
     /// Keep running without windows (so the global hotkeys still work), as
     /// macOS terminals do.
     var quitAfterLastWindowClosed = false
+    /// Ghostty's `initial-window`: open windows at launch (false: only the
+    /// Dock, the menu bar or a hotkey brings them — Rex's Show Window on Launch).
+    var initialWindow = true
+    /// Ghostty's `macos-hidden = always`: no Dock icon and nothing in ⌘-Tab;
+    /// the menu bar's icon shows instead, whatever `menu-bar-icon` says.
+    var macosHidden = MacosHidden.never
+    /// Whether the menu bar shows Libertty's icon: asked for, or the only
+    /// way to it left with the Dock's gone (`macos-hidden`).
+    var showsMenuBarIcon: Bool { menuBarIcon || macosHidden == .always }
     /// `keybind` lines in file order, applied over the defaults.
     var keybinds: [String] = []
     /// New windows show the sidebar (tabs and files) / the inspector.
@@ -225,6 +264,12 @@ struct Config: Equatable {
     var programStatusDockBadge: Set<ProgramStatusStore.State> = [.blocked]
     /// A state's sound, by name ("" for the alert sound).
     var programStatusSound: [ProgramStatusStore.State: String] = [:]
+    /// How loud those sounds play, 0 to 1 (Rex's Activity sound volume).
+    var programStatusSoundVolume: Double = 1
+    /// Notifications as macOS's banners, as cards in the window, or both;
+    /// where in the window the cards show.
+    var notificationStyle = NotificationStyle.system
+    var notificationPosition = MinimizedCorner.topRight
     /// Agents set up by `libertty +agent-setup` are asked to name their
     /// session after their task (Rex's "Let agents name sessions").
     var agentSessionNames = true
@@ -249,6 +294,11 @@ struct Config: Equatable {
     /// The sidebar's tab rows: a second line (what the program reports, else
     /// its branch and changes, else its folder), or compact: one line.
     var sidebarRows = "comfortable"
+    /// The size of the tabs' names in the sidebar, in points (Rex's Sidebar
+    /// text size); what goes with them, and the rows, follow it.
+    var sidebarFontSize: Double = 13.5
+    /// The window's top row: always, while the pointer is at the top, or hidden.
+    var toolbar = ToolbarMode.always
     /// The sidebar's tabs in groups (Kero's): none, under their projects, or
     /// under their machines — with the sessions there not open here.
     var sidebarGroup = SidebarGrouping.none
@@ -315,6 +365,16 @@ struct Config: Equatable {
     var fontThickenStrength = 255
     /// A short fading trail behind the cursor as it moves.
     var cursorTrail = false
+    /// What the trail looks like (Rex's cursor effects): fade, smear, comet, ripple or rainbow.
+    var cursorTrailStyle = TerminalRenderer.TrailStyle.fade
+    /// Milliseconds between the cursor's blinks, on and off (Rex's blink speed).
+    var cursorBlinkInterval = 600
+    /// `cursor-style` whatever shape a program asks for (DECSCUSR) — Rex's Force Cursor Style.
+    var cursorStyleForce = false
+    /// The selection drawn with rounded corners, its steps' inner corners too (Rex's).
+    var selectionRoundCorners = true
+    /// A light sweeps across the selection as it's copied (Rex's Play Animation on Copy).
+    var copyShine = true
     /// Ghostty's `bell-features`: system (the macOS alert sound), attention
     /// (bounce the Dock icon), title (🔔 in the tab title), border (flash the pane).
     var bellFeatures: Set<String> = ["attention", "title"]
@@ -353,6 +413,7 @@ struct Config: Equatable {
     /// OSC 52: programs (vim over ssh, tmux) setting / reading the clipboard.
     var clipboardWrite = true
     var clipboardRead = false
+    var appLinks = AppLinks.ask
     /// Secure Keyboard Entry by itself while the pane with the keyboard reads
     /// a password (Otty's Auto Secure Input).
     var secureInputOnPassword = true
@@ -414,6 +475,15 @@ struct Config: Equatable {
     /// Glass panes: `interface-style = glass`, or the older `pane-glass`.
     var glass: Bool { interfaceStyle == .glass }
 
+    /// A terminal's color (the theme's background, say) as AppKit draws it
+    /// beside or over the pane: in `window-colorspace`, as the pane draws it.
+    func terminalColor(_ c: RGB, alpha: CGFloat = 1) -> NSColor {
+        switch windowColorspace {
+        case .srgb: c.nsColor.withAlphaComponent(alpha)
+        case .displayP3: NSColor(displayP3Red: CGFloat(c.r) / 255, green: CGFloat(c.g) / 255, blue: CGFloat(c.b) / 255, alpha: alpha)
+        }
+    }
+
     var padding: NSEdgeInsets {
         NSEdgeInsets(top: windowPaddingY, left: windowPaddingX, bottom: windowPaddingY + 2, right: windowPaddingX)
     }
@@ -431,6 +501,7 @@ struct Config: Equatable {
         ("font-style-bold", "The face for bold text, by its style name (SemiBold, ExtraBold…); false draws bold text in the regular face. Empty: the font's own bold."),
         ("font-style-italic", "The face for italic text, by its style name (Light Italic…); false draws italic text upright. Empty: the font's own italic."),
         ("font-style-bold-italic", "The face for bold italic text, by its style name; false draws it in the regular face. Empty: the font's own."),
+        ("font-synthetic-style", "As in Ghostty: draw bold, italic and bold italic text faux (stroked heavier, slanted) when the font has no face of its own for them. true (default) or false for all three, or a comma-separated list of changes: no-bold, no-italic, no-bold-italic (bold italic is its own: no-bold leaves it). Off, such text is drawn in the regular face."),
         ("font-feature", "As in Ghostty: -calt (or -liga) turns programming ligatures (-> != ===) off. Repeatable."),
         ("font-size", "Points, 6–72."),
         ("adjust-cell-height", "Make the line height taller or shorter, as in Ghostty: a number of pixels (2, -1) or a percentage (20%) added to the font's own; the text stays centered, and box drawing and powerline glyphs follow the cell."),
@@ -444,6 +515,7 @@ struct Config: Equatable {
         ("selection-foreground", "Override the theme's color for selected text (default: the text keeps its own)."),
         ("palette", "Override one palette entry: palette = N=#rrggbb, N in 0–255. Repeatable."),
         ("palette-generate", "Make the 256-color palette's colors 16–255 from the theme's own (as in Ghostty): its cube blends the background, the six base hues and the foreground, its grays run from the background to the foreground. Entries set with palette stay as set. Unset: as the theme says, else off (some programs expect xterm's fixed colors)."),
+        ("force-theme-palette", "Draw text a program colors itself — 24-bit colors and palette entries 16–255 — in the nearest of the theme's 16 colors and its text color (nearest as the eye sees it, in OKLab), so every program's output keeps to the theme. Backgrounds and the theme's own 16 colors stay as they are. Off by default."),
         ("palette-harmonious", "With palette-generate, keep a light theme's cube in its own order (background to foreground) instead of dark to light, as in Ghostty. Unset: as the theme says."),
         ("cursor-style", "block, bar, underline or block_hollow. Programs may still change it."),
         ("background-opacity", "0.1–1. Below 1 the window is translucent."),
@@ -466,6 +538,7 @@ struct Config: Equatable {
         ("interface-style", "classic (a solid window, default) or glass (Rex's Interface style): the desktop shows through the window and the terminals, blurred, as much as in Rex (the terminals at 70%; background-opacity is for classic)."),
         ("interface-tint", "With interface-style = glass, tint the glass with the theme's color (Rex's Tint with theme); false leaves macOS's own."),
         ("pane-glass", "true is interface-style = glass, unless interface-style is set (kept for older configs)."),
+        ("window-colorspace", "As in Ghostty: srgb (default) or display-p3, the color space the terminal's colors are read in — the theme's and those programs ask for. On a wide-gamut display (every recent Mac's), display-p3 shows the same values more saturated."),
         ("window-theme", "auto or system (follow macOS, default), light or dark: the window's appearance, and which half of theme = light:…,dark:… is used (Rex's Color scheme, Ghostty's window-theme)."),
         ("accent-color", "The interface's accent (the focused pane's line, selections, rings): system (default), theme (the theme's cursor color when it's a color, else its blue; Rex's Use theme accent) or #rrggbb."),
         ("tab-icon-color", "Draw each program's glyph on the tabs in its color (Rex's Use color for tab icons); off, they're all the label's gray."),
@@ -490,6 +563,8 @@ struct Config: Equatable {
         ("global-hotkey", "Show or hide Libertty from any app (shorthand for keybind = global:KEY=toggle_visibility)."),
         ("global-new-window-hotkey", "Open a new window from any app (shorthand for keybind = global:KEY=new_window)."),
         ("quit-after-last-window-closed", "Quit when the last window closes, instead of staying ready in the background."),
+        ("initial-window", "Open windows when Libertty starts (as in Ghostty). false: it starts in the background, its sessions kept running in liberttyd; the Dock icon, the menu bar's Open Libertty, a global hotkey or File ▸ New Window brings last time's windows back (window-save-state), else a new one."),
+        ("macos-hidden", "never (default) or always (as in Ghostty): always keeps Libertty out of the Dock and ⌘-Tab, and its icon shows in the menu bar instead, whatever menu-bar-icon says — its menu is the way back to the windows. Its windows, menus and shortcuts work as usual while it's in front."),
         ("window-sidebar", "Show the sidebar (tabs, and files of the focused pane's directory) in new windows."),
         ("window-inspector", "Show the inspector (directory, git, processes, ports) in new windows."),
         ("sidebar-show-hidden-files", "List dotfiles in the sidebar's file tree."),
@@ -508,6 +583,8 @@ struct Config: Equatable {
         ("desktop-notifications", "Show notifications programs ask for (OSC 9, OSC 777), and when a program reports it needs you (OSC 7501: approval, a question, sign-in) or finished, while you're elsewhere."),
         ("notify-on-command-finish", "never, unfocused or always: notify when a command that ran at least notify-on-command-finish-after ends (needs shell integration)."),
         ("notify-on-command-finish-after", "How long a command must run to be notified about: seconds, or with a unit (30s, 2m)."),
+        ("notification-style", "Where notifications show: system (default; macOS's banners), window (a card in Libertty's window in front, at notification-position; it stays while Libertty is in the background and goes a few seconds after you're back) or both. A card's click goes to its pane, as a banner's does."),
+        ("notification-position", "Where in the window notification cards show: top-right (default), top-center, top-left, bottom-right, bottom-center or bottom-left."),
         ("program-status-indicator", "Which program states (OSC 7501) a tab and the window's subtitle show, comma-separated from idle, working, blocked (waiting for you), done and error; all (default) or none."),
         ("program-status-notify", "Which program states notify you while you're elsewhere (with desktop-notifications) and light the pane's edge. Default blocked,done,error."),
         ("program-status-dock-badge", "Which program states the Dock icon's badge counts. Default blocked."),
@@ -519,11 +596,14 @@ struct Config: Equatable {
         ("worktree-base", "What a new worktree's branch starts from: default (the repository's default branch, as a pull request is made against) or current (the branch of the pane you're in)."),
         ("git-status", "Show each pane's git branch and the lines its changes add and remove (in pane headers and sidebar rows); false stops Libertty running git for them."),
         ("sidebar-rows", "comfortable (default): each tab's row has a second line, what its program reports (OSC 7501), else its branch and changes, else its folder; compact: one line."),
+        ("sidebar-font-size", "The size of the tabs' names in the sidebar, in points, 10 to 20 (default 13.5); their second lines, group headers and rows grow and shrink with it."),
+        ("toolbar", "The window's top row — the traffic lights, its buttons, and the tabs while they're along the top: always (default), hover (hidden; the pointer at the window's top edge shows it over the panes) or hidden (reveal_toolbar shows it for a moment). Hidden, the panes and the sidebar take its room."),
         ("sidebar-group", "Group the sidebar's tabs: none (default, one list), project (under the git repository each tab's folder is in — a worktree with its repository — else the folder; a host's tabs under host · folder) or host (under the machine each runs on: this Mac, a window's host, a host an ssh in a pane went to). Grouped, the sidebar also lists the sessions this Mac's liberttyd and those of the hosts a window here is on keep that no window shows; a click shows one in a tab. A header's chevron folds its group, its + opens a tab there."),
         ("menu-bar-icon", "Show Libertty in the menu bar: the icon fills (with a count) while programs wait for you; its menu goes to them, drops the Quick Terminal down, keeps the Mac awake, opens Settings."),
         ("language", "The interface's language: auto (default, as macOS uses), en (English) or zh-Hans (简体中文): menus, the command palette, Settings and the sidebar. Takes effect when Libertty restarts."),
         ("diff-layout", "How diffs lay out, in +diff's pages and the Git block: auto (default: side by side once there's room, else unified), unified or split (side by side)."),
         ("program-status-sound", "Which program states play a sound as they begin while you're elsewhere: e.g. blocked:Ping,error:Basso,done — a state alone plays the alert sound; the names are macOS's sounds (System Settings ▸ Sound). A state with a sound here doesn't also sound its notification. Default none."),
+        ("program-status-sound-volume", "How loud program-status-sound's sounds play: 0 to 1, or a percentage like 40% (default 1, the volume macOS plays them at)."),
         ("cursor-style-blink", "Whether the cursor blinks by default: empty (blinks, and programs may turn it off with DEC mode 12), true or false. Programs can still change it (DECSCUSR)."),
         ("focus-follows-mouse", "Give the keyboard to the pane under the pointer, without a click (as in Ghostty): from one terminal pane to another of the window in front."),
         ("cursor-click-to-move", "A click in the command you're typing moves the shell's cursor there (as in Ghostty): Libertty presses ← or → for you. Needs shell integration (OSC 133); not while a program has the mouse."),
@@ -551,6 +631,11 @@ struct Config: Equatable {
         ("font-thicken", "Draw text with a heavier stroke, as Ghostty's font-thicken does: thin fonts on a low-resolution screen read better."),
         ("font-thicken-strength", "How much heavier font-thicken draws, 0 to 255 (default 255)."),
         ("cursor-trail", "A short trail fades behind the cursor as it moves, so a jump is easy to follow. Off while Reduce Motion is on."),
+        ("cursor-trail-style", "What cursor-trail draws when the cursor jumps: fade (copies of the cursor fading behind it, the default), smear (the cursor stretches to its new place), comet (a tapering tail), ripple (its outline grows and fades where it lands) or rainbow (a tail in every color)."),
+        ("cursor-blink-interval", "How long the blinking cursor stays on, and off: 100 to 2000 milliseconds (default 600; 1000 is slow, 350 fast)."),
+        ("cursor-style-force", "Always draw cursor-style: programs asking for another shape (an editor's bar in insert mode, DECSCUSR) are ignored. Whether the cursor blinks is still theirs to say."),
+        ("selection-round-corners", "Round the selection's corners, its inner corners too where a selection across lines steps in or out (default true)."),
+        ("copy-shine", "A light sweeps across the selection as it's copied, so you see the copy happen (default true). Off while Reduce Motion is on."),
         ("bell-features", "What the bell (BEL) does, comma-separated, no- turns one off: system (the alert sound), attention (bounce the Dock icon), title (🔔 in the tab title until you look), border (flash the pane's edge). Default attention,title."),
         ("scrollbar", "system (an overlay scrollbar while scrolling, or when the pointer is at the right edge) or never."),
         ("auto-update", "check (default), download or off: look for a new Libertty once a day and offer it; download fetches and verifies it in the background, then waits for Restart to Update. Libertty ▸ Check for Updates… works either way."),
@@ -566,6 +651,7 @@ struct Config: Equatable {
         ("ssh-agent-socket", "The socket of the agent ssh-agent = custom means, e.g. ~/.ssh/agent.sock."),
         ("clipboard-write", "allow or deny programs setting the clipboard (OSC 52; vim, tmux and remote shells use it)."),
         ("clipboard-read", "allow or deny programs reading the clipboard (OSC 52). Denied by default: anything you copied would be readable."),
+        ("app-links", "What ⌘-clicking a program's link to another app does — a scheme other than http, https, mailto or ftp (vscode:, slack:, zoommtg:): ask (default) first, allow (open it at once) or deny (never open it). A link to a file that would run (an app, a script, an installer) asks whatever this says."),
         ("secure-input-on-password", "Turn on Secure Keyboard Entry while the pane you type in reads a password (sudo, ssh, read -s), and off again after: other apps can't read the keys you type there. On by default."),
         ("window-save-state", "default, never or always: reopen the windows, tabs and splits you had. With session-persistence the programs come back as they were; without, a new shell starts in each pane's last directory."),
         ("config-file", "Also load this file (relative to this one); a leading ? makes a missing file fine. Repeatable."),
@@ -588,6 +674,7 @@ struct Config: Equatable {
         case "font-style-bold": return [fontStyles.bold]
         case "font-style-italic": return [fontStyles.italic]
         case "font-style-bold-italic": return [fontStyles.boldItalic]
+        case "font-synthetic-style": return [fontStyles.synthesis.configString]
         case "font-feature": return fontFeatures
         case "font-size": return [num(fontSize)]
         case "adjust-cell-height": return [adjustCellHeight.configString]
@@ -602,6 +689,8 @@ struct Config: Equatable {
         case "palette": return palette.keys.sorted().map { "\($0)=\(palette[$0]!.hexString)" }
         case "palette-generate": return [paletteGenerate.map(String.init) ?? ""]
         case "palette-harmonious": return [paletteHarmonious.map(String.init) ?? ""]
+        case "force-theme-palette": return [String(forceThemePalette)]
+        case "window-colorspace": return [windowColorspace.rawValue]
         case "cursor-style": return [cursorStyle.rawValue]
         case "background-opacity": return [num(backgroundOpacity)]
         case "background-blur": return [String(backgroundBlur)]
@@ -636,6 +725,8 @@ struct Config: Equatable {
         case "global-hotkey": return [globalHotkey]
         case "global-new-window-hotkey": return [globalNewWindowHotkey]
         case "quit-after-last-window-closed": return [String(quitAfterLastWindowClosed)]
+        case "initial-window": return [String(initialWindow)]
+        case "macos-hidden": return [macosHidden.rawValue]
         case "window-sidebar": return [String(windowSidebar)]
         case "window-inspector": return [String(windowInspector)]
         case "sidebar-show-hidden-files": return [String(sidebarShowHiddenFiles)]
@@ -663,6 +754,11 @@ struct Config: Equatable {
         case "worktree-base": return [worktreeBase]
         case "git-status": return [String(gitStatus)]
         case "sidebar-rows": return [sidebarRows]
+        case "sidebar-font-size": return [num(sidebarFontSize)]
+        case "toolbar": return [toolbar.rawValue]
+        case "program-status-sound-volume": return [num(programStatusSoundVolume)]
+        case "notification-style": return [notificationStyle.rawValue]
+        case "notification-position": return [notificationPosition.rawValue]
         case "sidebar-group": return [sidebarGroup.rawValue]
         case "menu-bar-icon": return [String(menuBarIcon)]
         case "language": return [language]
@@ -706,6 +802,11 @@ struct Config: Equatable {
         case "font-thicken": return [String(fontThicken)]
         case "font-thicken-strength": return [String(fontThickenStrength)]
         case "cursor-trail": return [String(cursorTrail)]
+        case "cursor-trail-style": return [cursorTrailStyle.rawValue]
+        case "cursor-blink-interval": return [String(cursorBlinkInterval)]
+        case "cursor-style-force": return [String(cursorStyleForce)]
+        case "selection-round-corners": return [String(selectionRoundCorners)]
+        case "copy-shine": return [String(copyShine)]
         case "bell-features": return [["system", "attention", "title", "border"].filter(bellFeatures.contains).joined(separator: ",")]
         case "scrollbar": return [scrollbar]
         case "auto-update": return [autoUpdate.rawValue]
@@ -716,6 +817,7 @@ struct Config: Equatable {
         case "quick-terminal-autohide": return [String(quickTerminalAutohide)]
         case "clipboard-write": return [clipboardWrite ? "allow" : "deny"]
         case "clipboard-read": return [clipboardRead ? "allow" : "deny"]
+        case "app-links": return [appLinks.rawValue]
         case "secure-input-on-password": return [String(secureInputOnPassword)]
         case "config-file": return []
         case "program-resume": return [String(programResume)]
@@ -892,6 +994,10 @@ struct Config: Equatable {
         case "font-style-bold": fontStyles.bold = v.lowercased() == "false" ? "false" : v
         case "font-style-italic": fontStyles.italic = v.lowercased() == "false" ? "false" : v
         case "font-style-bold-italic": fontStyles.boldItalic = v.lowercased() == "false" ? "false" : v
+        case "font-synthetic-style":
+            if reset { fontStyles.synthesis = defaults.fontStyles.synthesis; return nil }
+            guard let x = FontSynthesis(v) else { return "true, false, or a list such as no-bold,no-italic,no-bold-italic" }
+            fontStyles.synthesis = x
         case "font-feature":
             if reset { fontFeatures = []; return nil }
             fontFeatures.append(v)
@@ -927,6 +1033,12 @@ struct Config: Equatable {
         case "palette-harmonious":
             if reset { paletteHarmonious = defaults.paletteHarmonious; return nil }
             guard let x = bool() else { return "true or false" }; paletteHarmonious = x
+        case "force-theme-palette":
+            if reset { forceThemePalette = defaults.forceThemePalette; return nil }
+            guard let x = bool() else { return "true or false" }; forceThemePalette = x
+        case "window-colorspace":
+            if reset { windowColorspace = defaults.windowColorspace; return nil }
+            guard let x = WindowColorspace(rawValue: v.lowercased()) else { return "srgb or display-p3" }; windowColorspace = x
         case "cursor-style":
             if reset { cursorStyle = defaults.cursorStyle; return nil }
             guard let x = CursorStyle(rawValue: v) else { return "block, bar, underline or block_hollow" }; cursorStyle = x
@@ -1025,6 +1137,12 @@ struct Config: Equatable {
         case "quit-after-last-window-closed":
             if reset { quitAfterLastWindowClosed = defaults.quitAfterLastWindowClosed; return nil }
             guard let x = bool() else { return "true or false" }; quitAfterLastWindowClosed = x
+        case "initial-window":
+            if reset { initialWindow = defaults.initialWindow; return nil }
+            guard let x = bool() else { return "true or false" }; initialWindow = x
+        case "macos-hidden":
+            if reset { macosHidden = defaults.macosHidden; return nil }
+            guard let x = MacosHidden(rawValue: v) else { return "never or always" }; macosHidden = x
         case "window-sidebar":
             if reset { windowSidebar = defaults.windowSidebar; return nil }
             guard let x = bool() else { return "true or false" }; windowSidebar = x
@@ -1078,6 +1196,26 @@ struct Config: Equatable {
         case "sidebar-rows":
             if reset { sidebarRows = defaults.sidebarRows; return nil }
             guard ["comfortable", "compact"].contains(v.lowercased()) else { return "comfortable or compact" }; sidebarRows = v.lowercased()
+        case "sidebar-font-size":
+            if reset { sidebarFontSize = defaults.sidebarFontSize; return nil }
+            guard let x = double(10...20) else { return "a size in points from 10 to 20" }; sidebarFontSize = (x * 2).rounded() / 2
+        case "toolbar":
+            if reset { toolbar = defaults.toolbar; return nil }
+            guard let x = ToolbarMode(rawValue: v.lowercased()) else { return "always, hover or hidden" }; toolbar = x
+        case "program-status-sound-volume":
+            if reset { programStatusSoundVolume = defaults.programStatusSoundVolume; return nil }
+            let percent = v.hasSuffix("%") ? Double(v.dropLast().trimmingCharacters(in: .whitespaces)).map { $0 / 100 } : nil
+            guard let x = percent ?? Double(v), x >= 0, x <= 1 else { return "a volume from 0 to 1, or a percentage like 40%" }
+            programStatusSoundVolume = x
+        case "notification-style":
+            if reset { notificationStyle = defaults.notificationStyle; return nil }
+            guard let x = NotificationStyle(rawValue: v.lowercased()) else { return "system, window or both" }; notificationStyle = x
+        case "notification-position":
+            if reset { notificationPosition = defaults.notificationPosition; return nil }
+            guard let x = MinimizedCorner(rawValue: v.lowercased()) else {
+                return "top-right, top-center, top-left, bottom-right, bottom-center or bottom-left"
+            }
+            notificationPosition = x
         case "sidebar-group":
             if reset { sidebarGroup = defaults.sidebarGroup; return nil }
             guard let x = SidebarGrouping(rawValue: v.lowercased()) else { return "none, project or host" }; sidebarGroup = x
@@ -1226,6 +1364,22 @@ struct Config: Equatable {
         case "cursor-trail":
             if reset { cursorTrail = defaults.cursorTrail; return nil }
             guard let x = bool() else { return "true or false" }; cursorTrail = x
+        case "cursor-trail-style":
+            if reset { cursorTrailStyle = defaults.cursorTrailStyle; return nil }
+            guard let x = TerminalRenderer.TrailStyle(rawValue: v.lowercased()) else { return "fade, smear, comet, ripple or rainbow" }
+            cursorTrailStyle = x
+        case "cursor-blink-interval":
+            if reset { cursorBlinkInterval = defaults.cursorBlinkInterval; return nil }
+            guard let x = int(100...2000) else { return "milliseconds, 100 to 2000" }; cursorBlinkInterval = x
+        case "cursor-style-force":
+            if reset { cursorStyleForce = defaults.cursorStyleForce; return nil }
+            guard let x = bool() else { return "true or false" }; cursorStyleForce = x
+        case "selection-round-corners":
+            if reset { selectionRoundCorners = defaults.selectionRoundCorners; return nil }
+            guard let x = bool() else { return "true or false" }; selectionRoundCorners = x
+        case "copy-shine":
+            if reset { copyShine = defaults.copyShine; return nil }
+            guard let x = bool() else { return "true or false" }; copyShine = x
         case "bell-features":
             if reset { bellFeatures = defaults.bellFeatures; return nil }
             var features = defaults.bellFeatures, listed = Set<String>()
@@ -1277,6 +1431,9 @@ struct Config: Equatable {
             }
             guard ["allow", "deny"].contains(v) else { return "allow or deny" }
             if isWrite { clipboardWrite = v == "allow" } else { clipboardRead = v == "allow" }
+        case "app-links":
+            if reset { appLinks = defaults.appLinks; return nil }
+            guard let x = AppLinks(rawValue: v) else { return "ask, allow or deny" }; appLinks = x
         case "secure-input-on-password":
             if reset { secureInputOnPassword = defaults.secureInputOnPassword; return nil }
             guard let x = bool() else { return "true or false" }; secureInputOnPassword = x

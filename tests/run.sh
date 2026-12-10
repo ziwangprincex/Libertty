@@ -141,6 +141,10 @@ check snapshot-sprites $LIBERTTY --snapshot $OUT/sprites.png --cols 64 --rows 6 
 check snapshot-ligatures $LIBERTTY --snapshot $OUT/ligatures.png --cols 64 --rows 4 -- 'printf "a -> b => c != d === e !== f <= g |> h <!-- -->\nplain words (just text)\n"'
 expect padding-color 'padding-color: all passed' zsh $ROOT/tests/padding-color-test.sh $LIBERTTY $OUT
 expect text-render 'text-render: all passed' zsh $ROOT/tests/text-render-test.sh $LIBERTTY $OUT
+# force-theme-palette, font-synthetic-style (Monaco's faux bold and italic), window-colorspace.
+expect color-font 'color-font: all passed' zsh $ROOT/tests/color-font-test.sh $LIBERTTY $OUT
+# cursor-style-force, selection-round-corners, copy-shine and every cursor-trail-style, by pixel.
+expect cursor-effects 'cursor-effects: all passed' zsh $ROOT/tests/cursor-effects-test.sh $LIBERTTY $OUT
 # Smooth scrolling half a row into the history: the row below the viewport peeks in.
 check snapshot-smooth-scroll $LIBERTTY --snapshot $OUT/smooth-scroll.png --cols 40 --rows 6 --scroll-up 10 --offset 50 -- \
   'i=1; while [ $i -le 40 ]; do printf "\033[3%dmline %02d\033[0m \033[4%dm bg %02d \033[0m\n" $((i % 7 + 1)) $i $((i % 7 + 1)) $i; i=$((i+1)); done'
@@ -311,7 +315,7 @@ mkdir -p $PRIVATE/empty-config
 expect program-status 'ui-probe: all passed' env XDG_CONFIG_HOME=$PRIVATE/empty-config \
   $LIBERTTY --ui-probe "$(cat $ROOT/tests/fixtures/program-status.txt)" $OUT
 mkdir -p $PRIVATE/status-config/libertty
-print 'program-status-indicator = blocked,error\nprogram-status-notify = error\nprogram-status-dock-badge = blocked,done\nprogram-status-sound = blocked:Ping,done' \
+print 'program-status-indicator = blocked,error\nprogram-status-notify = error\nprogram-status-dock-badge = blocked,done\nprogram-status-sound = blocked:Ping,done\nprogram-status-sound-volume = 40%' \
   > $PRIVATE/status-config/libertty/config
 expect program-status-settings 'ui-probe: all passed' env XDG_CONFIG_HOME=$PRIVATE/status-config \
   $LIBERTTY --ui-probe "$(cat $ROOT/tests/fixtures/program-status-settings.txt)" $OUT
@@ -580,6 +584,34 @@ mkdir -p $PRIVATE/zoom-off-config/libertty
 printf 'ctrl-scroll-zoom = false\n' > $PRIVATE/zoom-off-config/libertty/config
 expect scroll-zoom-off 'ui-probe: all passed' env XDG_CONFIG_HOME=$PRIVATE/zoom-off-config \
   $LIBERTTY --ui-probe "$(cat $ROOT/tests/fixtures/scroll-zoom-off.txt)" $OUT
+# window-colorspace = display-p3: the pane's drawable and its dimming in Display P3, and back.
+mkdir -p $PRIVATE/p3-config/libertty
+printf 'window-colorspace = display-p3\ntheme = Libertty Dark\n' > $PRIVATE/p3-config/libertty/config
+expect colorspace 'ui-probe: all passed' env XDG_CONFIG_HOME=$PRIVATE/p3-config \
+  $LIBERTTY --ui-probe "$(cat $ROOT/tests/fixtures/colorspace.txt)" $OUT
+# move_tab:N moves the tab in front along its list, round past either end;
+# move_tab_to_workspace sends it to another workspace, the last terminal tab
+# of a workspace ending it, its programs running on in the other.
+expect move-tab 'ui-probe: all passed' env XDG_CONFIG_HOME=$PRIVATE/empty-config \
+  $LIBERTTY --ui-probe "$(cat $ROOT/tests/fixtures/move-tab.txt)" $OUT
+expect move-tab-workspace 'ui-probe: all passed' env XDG_CONFIG_HOME=$PRIVATE/empty-config \
+  $LIBERTTY --ui-probe "$(cat $ROOT/tests/fixtures/move-tab-workspace.txt)" $OUT
+# Close Other Tabs/Panes close every tab or pane but the one in front, asking
+# first about programs still running.
+expect close-others 'ui-probe: all passed' env XDG_CONFIG_HOME=$PRIVATE/empty-config \
+  $LIBERTTY --ui-probe "$(cat $ROOT/tests/fixtures/close-others.txt)" $OUT
+# Copy Pane ID and Copy Debug Info, the shells in liberttyd (--persist): the
+# settings changed show, a path among them only as set.
+mkdir -p $PRIVATE/copy-ids-config/libertty
+printf 'font-size = 15\nworking-directory = /tmp\nkeybind = cmd+shift+i=copy_debug_info\n' > $PRIVATE/copy-ids-config/libertty/config
+expect copy-ids 'ui-probe: all passed' env XDG_CONFIG_HOME=$PRIVATE/copy-ids-config \
+  $LIBERTTY --ui-probe "$(cat $ROOT/tests/fixtures/copy-ids.txt)" $OUT --persist
+# A program's link to another app (vscode:): app-links = ask, allow, deny
+# (written into a config of its own as it goes); web links open regardless.
+mkdir -p $PRIVATE/app-links-config/libertty
+: > $PRIVATE/app-links-config/libertty/config
+expect app-links 'ui-probe: all passed' env XDG_CONFIG_HOME=$PRIVATE/app-links-config \
+  $LIBERTTY --ui-probe "$(sed "s|@CFG@|$PRIVATE/app-links-config/libertty|g" $ROOT/tests/fixtures/app-links.txt)" $OUT
 # Closing where an agent works or waits on you says so by its name.
 expect close-warning 'ui-probe: all passed' env XDG_CONFIG_HOME=$PRIVATE/empty-config \
   $LIBERTTY --ui-probe "$(cat $ROOT/tests/fixtures/close-warning.txt)" $OUT
@@ -700,6 +732,24 @@ mkdir -p $SR
   && printf 'one\n' > a.txt && git add -A && git commit -qm First && printf 'two\n' >> a.txt )
 expect sidebar-rows 'ui-probe: all passed' env XDG_CONFIG_HOME=$PRIVATE/empty-config \
   $LIBERTTY --ui-probe "$(sed "s|@REPO@|$SR|g" $ROOT/tests/fixtures/sidebar-rows.txt)" $OUT
+# The sidebar's text size (sidebar-font-size): the names and their rows, one
+# line or two, the selection card with them. (Configs of their own: these
+# runs change their settings.)
+mkdir -p $PRIVATE/sidebar-text-config/libertty
+: > $PRIVATE/sidebar-text-config/libertty/config
+expect sidebar-text-size 'ui-probe: all passed' env XDG_CONFIG_HOME=$PRIVATE/sidebar-text-config \
+  $LIBERTTY --ui-probe "$(cat $ROOT/tests/fixtures/sidebar-text-size.txt)" $OUT
+# The window's top row (toolbar = always, hover, hidden): its room, the
+# traffic lights, shown over the panes from the top edge or reveal_toolbar.
+mkdir -p $PRIVATE/toolbar-config/libertty
+: > $PRIVATE/toolbar-config/libertty/config
+expect toolbar 'ui-probe: all passed' env XDG_CONFIG_HOME=$PRIVATE/toolbar-config \
+  $LIBERTTY --ui-probe "$(cat $ROOT/tests/fixtures/toolbar.txt)" $OUT
+# Notifications as cards in the window (notification-style, -position).
+mkdir -p $PRIVATE/cards-config/libertty
+print 'notification-style = window' > $PRIVATE/cards-config/libertty/config
+expect notification-cards 'ui-probe: all passed' env XDG_CONFIG_HOME=$PRIVATE/cards-config \
+  $LIBERTTY --ui-probe "$(cat $ROOT/tests/fixtures/notification-cards.txt)" $OUT
 # The sidebar's groups (sidebar-group): by project, folding, a group's +, the
 # sessions no window shows; by host. A liberttyd of its own: the sessions it
 # makes for that end with it.

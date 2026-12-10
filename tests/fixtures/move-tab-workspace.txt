@@ -1,0 +1,69 @@
+# Move Tab to Workspace (move_tab_to_workspace:next|previous|N): the tab in
+# front goes to the next or previous workspace of the window (round at the
+# ends) or to workspace N, and the window follows it there. The last
+# terminal tab of a workspace takes it along: that workspace ends, its
+# programs running on in the other. One workspace, or N out of range: a beep.
+key:cmd+shift+r
+wait:0.4
+type:FIRST
+key:enter
+wait:0.4
+tab:new
+wait:0.5
+key:cmd+shift+r
+wait:0.4
+type:SECOND
+key:enter
+wait:0.4
+expect-workspace:=[Default]
+expect-tab-count:2
+# Only one workspace: nowhere to go.
+action:move_tab_to_workspace:next
+expect-workspace:=[Default]
+expect-tab-count:2
+# A second workspace (its own shell), then back to the first.
+workspace:new:Build
+wait:0.5
+workspace:1
+expect-workspace:=[Default] Build
+expect-selected:SECOND
+# SECOND goes to Build, and the window shows Build with it in front.
+action:move_tab_to_workspace:next
+expect-workspace:=Default [Build]
+expect-selected:SECOND
+expect-tab-count:2
+# And back to the previous one.
+action:move_tab_to_workspace:previous
+expect-workspace:=[Default] Build
+expect-selected:SECOND
+expect-tab-count:2
+# By number: to workspace 2.
+action:move_tab_to_workspace:2
+expect-workspace:=Default [Build]
+expect-tab-count:2
+# Next from the last rounds to the first.
+action:move_tab_to_workspace:next
+expect-workspace:=[Default] Build
+expect-tab-count:2
+# Out of range, or where it is already: nothing moves.
+action:move_tab_to_workspace:9
+action:move_tab_to_workspace:1
+expect-workspace:=[Default] Build
+expect-tab-count:2
+# FIRST, then SECOND, to Build: Default's last tab takes it along, and the
+# window has the one workspace left, with all three tabs.
+tab:1
+expect-selected:FIRST
+action:move_tab_to_workspace:2
+expect-workspace:=Default [Build]
+workspace:1
+action:move_tab_to_workspace:2
+expect-workspace:=[Build]
+expect-tab-count:3
+expect-selected:SECOND
+# Their programs ran on through it all.
+type:echo WORKSPACE-MOVE-OK
+key:enter
+wait:0.6
+expect:WORKSPACE-MOVE-OK
+shot:move-tab-workspace.png

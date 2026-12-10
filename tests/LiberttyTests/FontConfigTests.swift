@@ -184,4 +184,71 @@ struct FontFallbackTests {
         #expect(c.set("font-style-italic", "Light Italic") == nil && c.values(of: "font-style-italic") == ["Light Italic"])
         #expect(c.set("font-style-bold", "") == nil && c.fontStyles.bold.isEmpty)
     }
+
+    /// `font-synthetic-style` reads as Ghostty's: true/false for all three,
+    /// else a list of changes to the defaults (all on); written back the
+    /// same way whatever the order.
+    @Test func syntheticStyleKey() {
+        var c = Config()
+        #expect(c.values(of: "font-synthetic-style") == ["true"])
+        #expect(c.set("font-synthetic-style", "false") == nil && c.fontStyles.synthesis == FontSynthesis(bold: false, italic: false, boldItalic: false))
+        #expect(c.set("font-synthetic-style", "no-bold-italic, no-italic") == nil)
+        #expect(c.fontStyles.synthesis == FontSynthesis(bold: true, italic: false, boldItalic: false))
+        #expect(c.values(of: "font-synthetic-style") == ["no-italic,no-bold-italic"])
+        #expect(c.set("font-synthetic-style", "bold,no-bold") == nil && !c.fontStyles.synthesis.bold)
+        #expect(c.set("font-synthetic-style", "no-underline") != nil)
+        #expect(c.set("font-synthetic-style", "") == nil && c.fontStyles.synthesis == FontSynthesis())
+        // It's part of the faces: a change rebuilds a pane's fonts, and two
+        // panes that differ in it don't share glyphs.
+        var off = FontStyles()
+        off.synthesis.bold = false
+        #expect(off != FontStyles() && off.isEmpty)
+        #expect(FontSet(family: "Monaco", styles: off, pointSize: 13, scale: 2).key
+            != FontSet(family: "Monaco", pointSize: 13, scale: 2).key)
+    }
+
+    /// Monaco has no bold or italic: faux ones by default (the regular face
+    /// slanted, the regular stroked heavier), the regular face without.
+    /// Menlo has all four: nothing faux. PT Mono has a bold and no italic:
+    /// its bold italic is its bold slanted.
+    @Test func syntheticFaces() {
+        let monaco = FontSet(family: "Monaco", pointSize: 13, scale: 2)
+        let upright = monaco.font(FontSet.Style())
+        #expect(monaco.familyName == "Monaco")
+        #expect(monaco.emboldened == [FontSet.Style.bold.rawValue, FontSet.Style([.bold, .italic]).rawValue])
+        #expect(monaco.slanted == [FontSet.Style.italic.rawValue, FontSet.Style([.bold, .italic]).rawValue])
+        #expect(CTFontGetMatrix(monaco.font(.italic)).c == FontSet.italicSkew)
+        #expect(CTFontGetMatrix(upright).c == 0)
+        #expect(monaco.stroke(.bold) > 0 && monaco.stroke(FontSet.Style()) == 0 && monaco.stroke(.italic) == 0)
+        // Bigger text, a heavier faux bold.
+        #expect(FontSet(family: "Monaco", pointSize: 30, scale: 2).stroke(.bold) > monaco.stroke(.bold))
+
+        var none = FontStyles()
+        none.synthesis = FontSynthesis(bold: false, italic: false, boldItalic: false)
+        let plain = FontSet(family: "Monaco", styles: none, pointSize: 13, scale: 2)
+        #expect(plain.emboldened.isEmpty && plain.slanted.isEmpty)
+        #expect(CTFontGetMatrix(plain.font(.italic)).c == 0 && plain.stroke(.bold) == 0)
+
+        // Only bold italic off: bold and italic stay faux, bold italic is regular.
+        var noBoldItalic = FontStyles()
+        noBoldItalic.synthesis.boldItalic = false
+        let some = FontSet(family: "Monaco", styles: noBoldItalic, pointSize: 13, scale: 2)
+        #expect(some.emboldened == [FontSet.Style.bold.rawValue] && some.slanted == [FontSet.Style.italic.rawValue])
+        #expect(name(some.font([.bold, .italic])) == name(upright) && CTFontGetMatrix(some.font([.bold, .italic])).c == 0)
+
+        // false for a kind draws it regular: nothing faux for it.
+        var boldOff = FontStyles()
+        boldOff.bold = "false"
+        #expect(FontSet(family: "Monaco", styles: boldOff, pointSize: 13, scale: 2).stroke(.bold) == 0)
+
+        let menlo = FontSet(family: "Menlo", pointSize: 13, scale: 2)
+        #expect(menlo.emboldened.isEmpty && menlo.slanted.isEmpty)
+        #expect(name(menlo.font([.bold, .italic])) == "Menlo-BoldItalic")
+
+        let pt = FontSet(family: "PT Mono", pointSize: 13, scale: 2)
+        guard pt.familyName == "PT Mono" else { return }  // (a Mac without it)
+        #expect(name(pt.font(.bold)) == "PTMono-Bold" && pt.stroke(.bold) == 0)
+        #expect(name(pt.font([.bold, .italic])) == "PTMono-Bold" && CTFontGetMatrix(pt.font([.bold, .italic])).c == FontSet.italicSkew)
+        #expect(pt.emboldened.isEmpty && pt.slanted == [FontSet.Style.italic.rawValue, FontSet.Style([.bold, .italic]).rawValue])
+    }
 }

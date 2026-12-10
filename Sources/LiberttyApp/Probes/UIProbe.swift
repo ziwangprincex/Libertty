@@ -52,6 +52,10 @@ import LiberttyCore
 ///   expect-regrids:N      the focused pane changed its grid N times since the last expect-regrids
 ///   metrics:LABEL         print the focused pane's text size, cells, scale, grid, grid changes
 ///   motion:on|off         animations as the app runs them (a probe starts with them off)
+///   link-click:TEXT      ⌘-click the leftmost cell of TEXT's last showing (a link on screen)
+///   expect-opened:LIST   the links opened outside Libertty so far, in order: "URL | URL" (`-`: none)
+///   expect-clipboard:TEXT  what was copied, exactly; expect-clipboard-has:TEXT  it holds TEXT;
+///                         expect-clipboard-matches:REGEX  all of it matches (^…$ added)
 ///   update:install|later  Libertty ▸ Check for Updates…, its dialog answered (run from an app bundle)
 ///   expect-app-version:V  the app bundle on disk is version V
 ///   reload:config         Libertty ▸ Reload Configuration
@@ -234,6 +238,9 @@ enum UIProbe {
         }
         let window = controller.window!
         PluginHost.shared.frontController = { [weak controller] in controller }
+        // Notification cards (`notification-style = window | both`) in its window.
+        Notifier.shared.onCard = { [weak controller] entry in controller?.showNotificationCard(entry) ?? false }
+        Notifier.shared.onClear = { [weak controller] pane in controller?.notificationCards.clear(pane: pane) }
         hideOffScreen(window, at: NSPoint(x: -20000, y: -20000))
         window.makeKey()
         // Wait for the shell's first prompt (whatever it looks like):
@@ -629,7 +636,7 @@ enum UIProbe {
                             print("FAIL  ui-probe sheet: \(window.attachedSheet == nil ? "none up" : "no \(title) button")")
                             failures += 1
                         }
-                    case .commandHover(let text), .quickLookClick(let text):
+                    case .commandHover(let text), .quickLookClick(let text), .linkClick(let text):
                         let rows = controller.focusedTerminal.session.screenRows().split(separator: "\n", omittingEmptySubsequences: false)
                         guard let row = rows.lastIndex(where: { $0.contains(text) }),
                               let at = rows[row].range(of: text, options: .backwards) else {
@@ -640,10 +647,22 @@ enum UIProbe {
                         let col = rows[row].distance(from: rows[row].startIndex, to: at.lowerBound) + 1
                         if case .quickLookClick = step {
                             controller.focusedTerminal.commandClick(col: col, row: row, shift: true)
+                        } else if case .linkClick = step {
+                            // ⌘-click: what the link does (a browser, another app, a question).
+                            controller.focusedTerminal.commandClick(col: col, row: row, shift: false)
                         } else {
                             controller.focusedTerminal.commandHover(col: col, row: row)
                         }
                         pump(0.3)
+                    case .expectOpened(let want):
+                        // Every link that left Libertty so far, in order (a probe starts no browser).
+                        let opened = TerminalView.openedOutside.joined(separator: " | ")
+                        if opened == (want == "-" ? "" : want) {
+                            print("ok    ui-probe opened \(want)")
+                        } else {
+                            print("FAIL  ui-probe opened: \(opened.isEmpty ? "nothing" : opened), not \(want)")
+                            failures += 1
+                        }
                     case .expectDiagrams(let n):
                         // Drawn in a page of their own (a first one starts its WebKit process), then set in.
                         let deadline = Date().addingTimeInterval(max(20, Self.patience * 5))
@@ -1005,11 +1024,67 @@ enum UIProbe {
                             case "holes":
                                 let n = controller.areaHoleCount
                                 if String(n) != kv[1] { wrong.append("\(n) holes") }
+                            case "toolbar":
+                                // shown: the top row, in the layout or over it; hidden: neither.
+                                let shown = controller.toolbarShown ? "shown" : "hidden"
+                                if shown != kv[1] { wrong.append("toolbar \(shown)") }
+                            case "toolbar-over":
+                                // Whether it shows over the panes (concealed, and asked for).
+                                let over = !controller.toolbarOverlay.isHidden ? "yes" : "no"
+                                if over != kv[1] { wrong.append("toolbar over the panes: \(over)") }
+                            case "traffic-lights":
+                                let shown = window.standardWindowButton(.closeButton)?.isHidden == false ? "shown" : "hidden"
+                                if shown != kv[1] { wrong.append("traffic lights \(shown)") }
+                            case "panes-top":
+                                // How far the panes' column starts from the window's top.
+                                window.contentView?.layoutSubtreeIfNeeded()
+                                let top = controller.panesTop
+                                if String(Int(top.rounded())) != kv[1] { wrong.append("panes \(top) from the top") }
+                            case "sidebar-font", "sidebar-row", "sidebar-top":
+                                guard let looks = controller.sidebar.firstTabRowLooks else { wrong.append("no tab row"); continue }
+                                let shown = kv[0] == "sidebar-font" ? looks.font : kv[0] == "sidebar-row" ? looks.height : looks.top
+                                if String(format: "%g", Double(shown)) != kv[1] { wrong.append("\(kv[0]) \(String(format: "%g", Double(shown)))") }
+                            case "cards":
+                                let n = controller.notificationCards.cards.count
+                                if String(n) != kv[1] { wrong.append("\(n) cards") }
+                            case "cards-at":
+                                // Where the newest card sits in the panes' column.
+                                let at = controller.notificationCardCorner ?? "nowhere"
+                                if at != kv[1] { wrong.append("cards at \(at)") }
                             default: wrong.append("no \(kv[0])")
                             }
                         }
                         if wrong.isEmpty { print("ok    ui-probe looks \(want)") } else {
                             print("FAIL  ui-probe looks: \(wrong.joined(separator: ", ")), not \(want)")
+                            failures += 1
+                        }
+                    case .toolbarEdge:
+                        let edge = controller.toolbarEdge
+                        if edge.isHidden || edge.superview == nil { print("info  ui-probe toolbar-edge: no strip at the top edge") }
+                        else { edge.onEnter?() }
+                        pump(0.3)
+                    case .toolbarLeave:
+                        controller.toolbarPointer(inside: false)
+                        pump(0.8)
+                    case .clickCard(let n):
+                        let cards = controller.notificationCards.cards
+                        guard cards.indices.contains(n - 1), let content = window.contentView else {
+                            print("FAIL  ui-probe click-card: no card \(n) (\(cards.count) shown)")
+                            failures += 1
+                            break
+                        }
+                        let card = cards[n - 1]
+                        let center = card.convert(NSPoint(x: card.bounds.midX, y: card.bounds.midY), to: content)
+                        click(x: center.x, y: content.bounds.height - center.y, in: window)
+                        pump(0.4)
+                    case .expectCard(let want):
+                        // Its title, or its body: a program that named no
+                        // title has the tab's name over what it said.
+                        let texts = controller.notificationCards.texts
+                        if want == "-" ? texts.isEmpty : texts.contains(where: { $0.contains(want) }) {
+                            print("ok    ui-probe card: \(want)")
+                        } else {
+                            print("FAIL  ui-probe card: \(texts.isEmpty ? "none" : texts.joined(separator: " | ")), not \(want)")
                             failures += 1
                         }
                     case .drop(let n, let side):
@@ -1328,6 +1403,27 @@ enum UIProbe {
                             print("ok    ui-probe copied \(want)")
                         } else {
                             print("FAIL  ui-probe copied “\(copied)”, not \(want)")
+                            failures += 1
+                        }
+                    case .expectClipboardHas(let want):
+                        // (The copied text holds a value only this run knows:
+                        // a session's ID, a build's.)
+                        let copied = TerminalView.clipboard.string(forType: .string) ?? ""
+                        if copied.contains(want) {
+                            print("ok    ui-probe copied text holds \(want)")
+                        } else {
+                            print("FAIL  ui-probe copied “\(copied)”, which doesn't hold \(want)")
+                            failures += 1
+                        }
+                    case .expectClipboardMatches(let pattern):
+                        // (A value only this run knows, of a shape: a session's ID.)
+                        let copied = TerminalView.clipboard.string(forType: .string) ?? ""
+                        let holds = (try? NSRegularExpression(pattern: "^" + pattern + "$"))
+                            .map { $0.firstMatch(in: copied, range: NSRange(copied.startIndex..., in: copied)) != nil } ?? false
+                        if holds {
+                            print("ok    ui-probe copied text matches \(pattern)")
+                        } else {
+                            print("FAIL  ui-probe copied “\(copied)”, which doesn't match \(pattern)")
                             failures += 1
                         }
                     case .expectSelection(let want):
@@ -1838,6 +1934,20 @@ enum UIProbe {
                             print("ok    ui-probe background \(hex)")
                         } else {
                             print("FAIL  ui-probe background: \(bg), not \(hex)")
+                            failures += 1
+                        }
+                    case .expectColorspace(let name):
+                        // Asked again while a config change makes its way here.
+                        let want = Config.WindowColorspace(rawValue: name)!.cgColorSpace.name.map { $0 as String } ?? "?"
+                        var shown = controller.focusedTerminal.colorSpaceName
+                        for _ in 0..<30 where shown != "\(want) \(want)" {
+                            pump(0.1)
+                            shown = controller.focusedTerminal.colorSpaceName
+                        }
+                        if shown == "\(want) \(want)" {
+                            print("ok    ui-probe colorspace \(name)")
+                        } else {
+                            print("FAIL  ui-probe colorspace: \(shown), not \(want) for the drawable and the dimming")
                             failures += 1
                         }
                     case .expectFont(let size):
@@ -2369,6 +2479,15 @@ enum UIProbe {
     }
 
     private enum Step {
+        /// `toolbar-pointer:edge`: the pointer reaches the window's top edge
+        /// (where `toolbar = hover` has its strip: nothing happens if it
+        /// hasn't one); `toolbar-pointer:leave`: it leaves the toolbar shown
+        /// over the panes.
+        case toolbarEdge, toolbarLeave
+        /// `click-card:N`: a click on notification card N (1: the newest), where it is.
+        case clickCard(Int)
+        /// `expect-card:TEXT`: a card's title says TEXT ("-": no cards).
+        case expectCard(String)
         case key(String), keyEquivalent(String), keyCommand(String), type(String), typeThen(text: String, key: String), click(x: CGFloat, y: CGFloat), clickLabeled(String), middleClick(x: CGFloat, y: CGFloat), middleClickLabeled(String), middleClickRow(String), wait(Double), tab(String)
         case updateInBackground, shot(String), expect(String), expectNot(String), expectPalette(String), expectPaletteNot(String), expectPaletteSelected(String), expectTab(String), expectTabNot(String), sidebarWidth(Double), expectSheetText(String), expectSheetDefault(String), sheetKey(String), pinch(Double), swipe(Double), expectZoomed(Bool), expectSidebarShown(Bool), expectActiveBorder(Bool), expectActivity(String), welcome(Int), trackpadSwipe(Double, Bool)
         case action(String), expectWindows(Int), expectOther(String), takeTab(Int), expectSubtitle(String), expectSelected(String)
@@ -2414,16 +2533,19 @@ enum UIProbe {
         case pickFiles([String])
         case hover(Int), expectFocus(Int), caretAsk, expectCaretTold, move(CGFloat, CGFloat)
         case headerPointer(Bool), expectHeaderButtons(String), expectPendingKeys(String), expectLinkPreview(String), expectNameTag(String)
-        case expectMode(String), expectCopyCursor(String), expectClipboard(String), expectSelection(String), expectHint(String)
+        case expectMode(String), expectCopyCursor(String), expectClipboard(String), expectClipboardHas(String),
+             expectClipboardMatches(String), expectSelection(String), expectHint(String)
         case expectInputModes(String)
         case expectAtBottom(Bool)
         case hint(String, copy: Bool), expectKeyHints(String), clickText(String)
+        /// The focused pane's drawable and dimming are in this space (`window-colorspace`: srgb, display-p3).
+        case expectColorspace(String)
         case expectStripAt(String), tabMenu(Int, String, choose: Bool)
         case expectStrip(String), expectStatus(String), expectScope(String), expectFloat(Bool), workspace(String), expectWorkspace(String), roundtrip, expectTabCount(Int), expectShown(Int, String), reload, expectFont(Double), expectBackground(String), appearance(Bool), metrics(String), motion(Bool), actionNow(String), expectRegrids(Int), update(install: Bool), expectAppVersion(String), expectUnmoved, undo, redo, expectPanes(Int), focusEvent(Bool), expectSearching(Int), dragSelect(String), expectAutoscroll(Int), restartPrompts, expectNoOpenAnimation, expectResizeFrames(Int), expectPinned, expectRuns(String, Bool), themeEditor(String), expectLayout(String), drop(Int, String), expectLooks(String)
         case open(String, line: Int?, edit: Bool), openSplit(String), otherClick(String), editorWait, editorJS(String), editorInsert(String), editorSave
         case expectEditor(String), expectDirty(Bool), expectFile(String, String), shell(String)
         case sheet(String), sheetType(String), expectSheet(Bool), expectHeader(String), commandHover(String), expectPeek(String), waitEdit(token: String, path: String), expectClosed(String)
-        case quickLookClick(String), expectQuickLook(String), expectDiagrams(Int)
+        case quickLookClick(String), expectQuickLook(String), linkClick(String), expectOpened(String), expectDiagrams(Int)
         /// The sidebar's groups (`sidebar-group`): a header showing TEXT, how
         /// many show, a row of a session not open here (or none), a click on
         /// the row showing TEXT.
@@ -2563,6 +2685,9 @@ enum UIProbe {
                 guard arg == "light" || arg == "dark" else { print("ui-probe: appearance:light or appearance:dark"); exit(2) }
                 steps.append(.appearance(arg == "dark"))
             case "expect-background": steps.append(.expectBackground(arg.lowercased()))
+            case "expect-colorspace":
+                guard Config.WindowColorspace(rawValue: arg) != nil else { print("ui-probe: expect-colorspace:srgb or display-p3"); exit(2) }
+                steps.append(.expectColorspace(arg))
             case "expect-font": steps.append(.expectFont(Double(arg) ?? -1))
             case "expect-subtitle": steps.append(.expectSubtitle(arg))
             case "expect-secure-input": steps.append(.expectSecureInput(arg == "yes"))
@@ -2633,6 +2758,8 @@ enum UIProbe {
             case "expect-at-bottom": steps.append(.expectAtBottom(arg == "yes"))
             case "expect-copy-cursor": steps.append(.expectCopyCursor(arg))
             case "expect-clipboard": steps.append(.expectClipboard(arg))
+            case "expect-clipboard-has": steps.append(.expectClipboardHas(arg))
+            case "expect-clipboard-matches": steps.append(.expectClipboardMatches(arg))
             case "expect-selection": steps.append(.expectSelection(arg))
             case "expect-hint": steps.append(.expectHint(arg))
             case "hint": steps.append(.hint(arg, copy: false))
@@ -2670,6 +2797,9 @@ enum UIProbe {
             case "expect-config-change": steps.append(.expectConfigChange(arg))
             case "expect-layout": steps.append(.expectLayout(arg))
             case "expect-looks": steps.append(.expectLooks(arg))
+            case "toolbar-pointer": steps.append(arg == "leave" ? .toolbarLeave : .toolbarEdge)
+            case "click-card": steps.append(.clickCard(Int(arg) ?? 1))
+            case "expect-card": steps.append(.expectCard(arg))
             case "drop":
                 let parts = arg.split(separator: ":", maxSplits: 1).map(String.init)
                 if parts.count == 2, let n = Int(parts[0]) { steps.append(.drop(n, parts[1])) }
@@ -2700,6 +2830,8 @@ enum UIProbe {
             case "expect-header": steps.append(.expectHeader(arg))
             case "cmd-hover": steps.append(.commandHover(arg))
             case "quick-look-click": steps.append(.quickLookClick(arg))
+            case "link-click": steps.append(.linkClick(arg))
+            case "expect-opened": steps.append(.expectOpened(arg))
             case "expect-quick-look": steps.append(.expectQuickLook(arg))
             case "expect-diagrams": steps.append(.expectDiagrams(Int(arg) ?? -1))
             case "tree-select": steps.append(.treeSelect(arg))

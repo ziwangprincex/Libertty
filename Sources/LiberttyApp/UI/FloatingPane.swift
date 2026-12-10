@@ -136,7 +136,7 @@ final class FloatingPaneCard: NSView, CapsuleObstacle {
         link?.invalidate()
         link = nil
         guard let window, let pane else { return }
-        mirror.configure(device: pane.metalDevice, scale: window.backingScaleFactor)
+        mirror.configure(device: pane.metalDevice, scale: window.backingScaleFactor, colorSpace: pane.drawableColorSpace)
         let link = mirror.displayLink(target: self, selector: #selector(step(_:)))
         link.add(to: .main, forMode: .common)
         self.link = link

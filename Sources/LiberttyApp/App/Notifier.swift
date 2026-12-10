@@ -9,6 +9,15 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
 
     /// Bring the pane with this id forward (set by the app delegate).
     var onActivate: ((String) -> Void)?
+    /// `notification-style`: banners, cards in the window in front, or both
+    /// — the config's, unless set here (a unit test's notifier).
+    var styleOverride: Config.NotificationStyle?
+    var style: Config.NotificationStyle { styleOverride ?? ConfigStore.shared.config.notificationStyle }
+    /// Show a card for this notification in the window in front; false when
+    /// there's no window to show it in (set by the app delegate, or a probe).
+    var onCard: ((Entry) -> Bool)?
+    /// The cards about a pane go once it's been looked at, as its banners do.
+    var onClear: ((String) -> Void)?
 
     /// UserNotifications needs a real app bundle; `swift run` builds have none.
     private let available = Bundle.main.bundleURL.pathExtension == "app" && Bundle.main.bundleIdentifier != nil
@@ -40,6 +49,8 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
     /// Banners sent to Notification Center so far (or that would have been,
     /// run without an app bundle): what the UI probe counts.
     private(set) var posted = 0
+    /// Cards shown in a window so far (`notification-style = window | both`).
+    private(set) var cards = 0
     /// Times the Dock icon was asked to bounce (`bounceDock`).
     private(set) var bounces = 0
     static let inboxChanged = Notification.Name("LiberttyInboxChanged")
@@ -69,13 +80,21 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         guard recent[key] == nil || upgrade else { return }
         recent[key] = now
         if quietly { recentQuiet.insert(key) } else { recentQuiet.remove(key) }
+        let entry = Entry(title: title.isEmpty ? "Libertty" : title, body: body, pane: pane, date: now)
         if !upgrade {
-            inbox.insert(Entry(title: title.isEmpty ? "Libertty" : title, body: body, pane: pane, date: now), at: 0)
+            inbox.insert(entry, at: 0)
             if inbox.count > 100 { inbox.removeLast(inbox.count - 100) }
         }
         if !quietly { unread += 1 }
         NotificationCenter.default.post(name: Self.inboxChanged, object: nil)
         guard !quietly else { return }
+        // A card in the window in front; with no window to show it in, a
+        // banner after all. (A card makes no sound: program-status-sound does.)
+        var banner = style.banners
+        if style.cards {
+            if onCard?(entry) == true { cards += 1 } else { banner = true }
+        }
+        guard banner else { return }
         posted += 1
         guard available else { return }
 
@@ -112,6 +131,7 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
 
     /// Notifications about a pane go once it's been looked at.
     func clear(pane: String) {
+        onClear?(pane)
         // (Not only once this run has asked to notify: a banner from before
         // a relaunch names the same pane, and taking one away needs no permission.)
         guard available, authorization != false else { return }
@@ -155,14 +175,33 @@ enum StatusSound {
     /// A session shown in two windows reports to each: one sound.
     private static var recent: [String: Date] = [:]
 
-    static func play(_ name: String, for pane: String) {
+    /// The volume the last sound played at (`program-status-sound-volume`).
+    private(set) static var lastVolume: Double?
+
+    static func play(_ name: String, for pane: String, volume: Double = 1) {
         let now = Date()
         recent = recent.filter { now.timeIntervalSince($0.value) < 2 }
         let key = pane + "\u{1}" + name
         guard recent[key] == nil else { return }
         recent[key] = now
+        lastVolume = volume
         if Probe.running { return played.append(name.isEmpty ? "alert" : name) }
-        if name.isEmpty { NSSound.beep() } else { NSSound(named: NSSound.Name(name))?.play() }
+        guard volume > 0 else { return }
+        // The alert sound at full volume is macOS's own beep (at the alert
+        // volume System Settings sets); quieter, it's that sound's file.
+        if name.isEmpty, volume >= 1 { return NSSound.beep() }
+        guard let sound = name.isEmpty ? alertSound() : NSSound(named: NSSound.Name(name))?.copy() as? NSSound else {
+            return NSSound.beep()
+        }
+        sound.volume = Float(min(1, volume))
+        sound.play()
+    }
+
+    /// The alert sound macOS is set to (System Settings ▸ Sound), as a sound
+    /// that can be played at a volume of its own.
+    private static func alertSound() -> NSSound? {
+        let path = UserDefaults.standard.string(forKey: "com.apple.sound.beep.sound") ?? "/System/Library/Sounds/Tink.aiff"
+        return NSSound(contentsOf: URL(fileURLWithPath: path), byReference: true)
     }
 
     /// The bell's alert sound (`bell-features = system`), each time it

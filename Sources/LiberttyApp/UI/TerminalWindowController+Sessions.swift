@@ -227,7 +227,7 @@ extension TerminalWindowController {
         if let top, let sound {
             if soundedRecords[key] != Self.signature(top) {
                 soundedRecords[key] = Self.signature(top)
-                if !looked, !muted { StatusSound.play(sound, for: pane.paneID) }
+                if !looked, !muted { StatusSound.play(sound, for: pane.paneID, volume: config.programStatusSoundVolume) }
             }
         } else {
             soundedRecords[key] = nil

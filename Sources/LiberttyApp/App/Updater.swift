@@ -237,21 +237,27 @@ enum Updater {
     /// After install: start the app at `path` once this process has quit;
     /// `inBackground`, behind the app in front (`open -g`), told so
     /// (`relaunchedInBackground`): it doesn't come forward by itself either.
-    static func relaunch(_ path: String, inBackground: Bool = false) {
+    /// `withWindows`: windows were open, and come back whatever
+    /// `initial-window` says (`relaunchedWithWindows`) — an update isn't a launch.
+    static func relaunch(_ path: String, inBackground: Bool = false, withWindows: Bool = false) {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/bin/sh")
-        p.arguments = ["-c", relaunchScript(pid: getpid(), inBackground: inBackground), path]
+        p.arguments = ["-c", relaunchScript(pid: getpid(), inBackground: inBackground, withWindows: withWindows), path]
         try? p.run()
     }
 
     /// What waits for `pid` to quit, then opens the app at `$0`.
-    static func relaunchScript(pid: Int32, inBackground: Bool) -> String {
-        let open = inBackground ? "/usr/bin/open -g \"$0\" --args \(relaunchedInBackground)" : "/usr/bin/open \"$0\""
+    static func relaunchScript(pid: Int32, inBackground: Bool, withWindows: Bool = false) -> String {
+        let args = (inBackground ? [relaunchedInBackground] : []) + (withWindows ? [relaunchedWithWindows] : [])
+        let open = (inBackground ? "/usr/bin/open -g \"$0\"" : "/usr/bin/open \"$0\"")
+            + (args.isEmpty ? "" : " --args " + args.joined(separator: " "))
         return "while kill -0 \(pid) 2>/dev/null; do sleep 0.1; done; \(open)"
     }
 
     /// The launch argument of a restart nobody was to notice (an idle one).
     static let relaunchedInBackground = "--relaunched-in-background"
+    /// The launch argument of a restart from a Libertty that had windows open.
+    static let relaunchedWithWindows = "--relaunched-with-windows"
 
     private static func run(_ tool: String, _ arguments: [String]) throws {
         let p = Process()

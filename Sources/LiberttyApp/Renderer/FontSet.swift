@@ -24,6 +24,14 @@ final class FontSet {
     /// `font-thicken`: how much heavier to draw (0 none, 1 the most); the
     /// rasterizer strokes glyphs by it.
     let thicken: CGFloat
+    /// The styles drawn as faux bold (`font-synthetic-style`): the font has
+    /// no bold face for them, so the rasterizer strokes the regular one.
+    let emboldened: Set<UInt8>
+    /// The styles drawn as faux italic: the regular (or bold) face slanted.
+    let slanted: Set<UInt8>
+    /// How far a faux italic leans: x moves this much per unit of height
+    /// (about 14°, a little less than a typical italic's overhang).
+    static let italicSkew: CGFloat = 0.25
     /// What it was made from: two font sets with the same draw the same
     /// glyphs, so their panes share an atlas (GlyphAtlas.shared).
     let key: String
@@ -69,6 +77,7 @@ final class FontSet {
         self.scale = scale
         self.thicken = max(0, min(1, thicken))
         key = [family, fallbacks.joined(separator: "\u{1}"), styles.regular, styles.bold, styles.italic, styles.boldItalic,
+               styles.synthesis.configString,
                "\(pointSize)", "\(scale)", "\(cellHeightAdjust)", "\(cellWidthAdjust)", "\(self.thicken)"].joined(separator: "\u{0}")
         let pixelSize = pointSize * scale
 
@@ -108,15 +117,64 @@ final class FontSet {
             return CTFontCreateWithFontDescriptor(CTFontDescriptorCreateWithAttributes(attributes as CFDictionary), pixelSize, nil)
         }
         if let face = named(styles.regular) { regular = face }
-        func variant(_ style: String, _ traits: CTFontSymbolicTraits) -> CTFont {
-            if style == "false" { return regular }
-            return named(style) ?? CTFontCreateCopyWithSymbolicTraits(regular, pixelSize, nil, traits, traits) ?? regular
+        // A kind's own face: the style named, else the family's face with
+        // those traits; nil when the family has none (Monaco has no bold or
+        // italic, PT Mono no italic).
+        func own(_ style: String, _ traits: CTFontSymbolicTraits) -> CTFont? {
+            named(style) ?? CTFontCreateCopyWithSymbolicTraits(regular, pixelSize, nil, traits, traits)
         }
+        func slant(_ font: CTFont) -> CTFont {
+            var skew = CGAffineTransform(a: 1, b: 0, c: Self.italicSkew, d: 1, tx: 0, ty: 0)
+            return CTFontCreateCopyWithAttributes(font, pixelSize, &skew, nil)
+        }
+        // `font-synthetic-style`, as Ghostty completes a family's styles: a
+        // missing italic is the regular face slanted, a missing bold the
+        // regular stroked heavier, a missing bold italic the bold slanted or
+        // else the italic stroked. Not synthesized (or `font-style-… = false`):
+        // the regular face.
+        let synthesis = styles.synthesis
+        var emboldened: Set<UInt8> = [], slanted: Set<UInt8> = []
+        let boldItalicStyle = Style([.bold, .italic]).rawValue
+        let boldFace = styles.bold == "false" ? regular : own(styles.bold, .traitBold)
+        let italicFace = styles.italic == "false" ? regular : own(styles.italic, .traitItalic)
+        let bold: CTFont
+        if let boldFace {
+            bold = boldFace
+        } else {
+            bold = regular
+            if synthesis.bold { emboldened.insert(Style.bold.rawValue) }
+        }
+        let italic: CTFont
+        if let italicFace {
+            italic = italicFace
+        } else if synthesis.italic {
+            italic = slant(regular)
+            slanted.insert(Style.italic.rawValue)
+        } else {
+            italic = regular
+        }
+        let boldItalic: CTFont
+        if styles.boldItalic == "false" {
+            boldItalic = regular
+        } else if let face = own(styles.boldItalic, [.traitBold, .traitItalic]) {
+            boldItalic = face
+        } else if !synthesis.boldItalic {
+            boldItalic = regular
+        } else if let boldFace, styles.bold != "false" {
+            boldItalic = slant(boldFace)
+            slanted.insert(boldItalicStyle)
+        } else {
+            boldItalic = italic
+            if italicFace == nil, synthesis.italic { slanted.insert(boldItalicStyle) }
+            emboldened.insert(boldItalicStyle)
+        }
+        self.emboldened = emboldened
+        self.slanted = slanted
         fonts = [
             0: regular,
-            Style.bold.rawValue: variant(styles.bold, .traitBold),
-            Style.italic.rawValue: variant(styles.italic, .traitItalic),
-            Style([.bold, .italic]).rawValue: variant(styles.boldItalic, [.traitBold, .traitItalic]),
+            Style.bold.rawValue: bold,
+            Style.italic.rawValue: italic,
+            boldItalicStyle: boldItalic,
         ]
 
         // Cell width: the advance of a typical glyph, which every glyph in a
@@ -147,6 +205,16 @@ final class FontSet {
     }
 
     func font(_ style: Style) -> CTFont { fonts[style.rawValue]! }
+
+    /// How wide a stroke the rasterizer draws round `style`'s glyphs, in
+    /// pixels (0: filled only): `font-thicken`'s, plus a faux bold's. A faux
+    /// bold's grows with the text's size, about what a font's own bold adds
+    /// to its stems (Ghostty's heuristic, a little heavier on Retina).
+    func stroke(_ style: Style) -> CGFloat {
+        var width = thicken > 0 ? CTFontGetSize(font(style)) * GlyphAtlas.thickenPercent / 100 * thicken : 0
+        if emboldened.contains(style.rawValue) { width += max(1, pointSize * scale / 18) }
+        return width
+    }
 
     /// Ligatures in monospace fonts (JetBrains Mono, Fira Code, Cascadia) are
     /// contextual alternates: each character keeps its cell but may get a
@@ -279,12 +347,58 @@ enum MetricAdjust: Equatable {
 
 /// Which of a font's faces each kind of text uses (`font-style`,
 /// `font-style-bold`, `-italic`, `-bold-italic`): a style name, empty for
-/// the font's own, or "false" (bold and italic) for the regular face.
+/// the font's own, or "false" (bold and italic) for the regular face. And
+/// which kinds may be faux when the font has no face for them
+/// (`font-synthetic-style`).
 struct FontStyles: Equatable {
     var regular = ""
     var bold = ""
     var italic = ""
     var boldItalic = ""
+    var synthesis = FontSynthesis()
 
-    var isEmpty: Bool { self == FontStyles() }
+    /// No face named for any kind.
+    var isEmpty: Bool { regular.isEmpty && bold.isEmpty && italic.isEmpty && boldItalic.isEmpty }
+}
+
+/// Ghostty's `font-synthetic-style`: whether bold, italic and bold italic
+/// are drawn faux (stroked heavier, slanted) for a font without those faces.
+/// All three by default. `true` or `false` sets all; otherwise a
+/// comma-separated list changes the defaults: `bold`, `no-italic`,
+/// `no-bold-italic`… (bold italic doesn't follow bold or italic: it's its own).
+struct FontSynthesis: Equatable {
+    var bold = true
+    var italic = true
+    var boldItalic = true
+
+    init(bold: Bool = true, italic: Bool = true, boldItalic: Bool = true) {
+        (self.bold, self.italic, self.boldItalic) = (bold, italic, boldItalic)
+    }
+
+    /// Nil for a value Ghostty wouldn't take.
+    init?(_ text: String) {
+        let t = text.trimmingCharacters(in: .whitespaces).lowercased()
+        if ["true", "yes", "on", "1"].contains(t) { self.init(); return }
+        if ["false", "no", "off", "0"].contains(t) { self.init(bold: false, italic: false, boldItalic: false); return }
+        self.init()
+        for part in t.split(separator: ",") {
+            var name = part.trimmingCharacters(in: .whitespaces)
+            let on = !name.hasPrefix("no-")
+            if !on { name.removeFirst(3) }
+            switch name {
+            case "bold": bold = on
+            case "italic": italic = on
+            case "bold-italic": boldItalic = on
+            default: return nil
+            }
+        }
+    }
+
+    /// As the config file writes it: true, false, or what differs from the default.
+    var configString: String {
+        if bold, italic, boldItalic { return "true" }
+        if !bold, !italic, !boldItalic { return "false" }
+        return [bold ? nil : "no-bold", italic ? nil : "no-italic", boldItalic ? nil : "no-bold-italic"]
+            .compactMap { $0 }.joined(separator: ",")
+    }
 }

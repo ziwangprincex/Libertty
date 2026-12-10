@@ -273,6 +273,39 @@ extension TerminalWindowController {
         focusLeaf(focused)
     }
 
+    /// `close_other_panes` (Rex's Close Other Panes): every pane of the
+    /// split but the focused one goes — asking once about programs still
+    /// running in them and unsaved documents among them, as closing them
+    /// one by one would. Parked and floating panes aren't the split's: they
+    /// stay; so does the terminal a focused document goes with. Each closed
+    /// pane can come back with Undo, as ⌘W's can. Alone in its split
+    /// already: a beep.
+    func closeOtherPanes() {
+        let tab = selectedTab
+        guard let container = tab.container, let keep = focusedLeaf ?? tab.focusedPane else { return NSSound.beep() }
+        // A document can't hold the tab on its own: with one focused, the
+        // terminal it goes with stays too.
+        let terminal: NSView? = keep is DocumentView ? tab.focusedPane : nil
+        let others = container.views.filter { $0 !== keep && $0 !== terminal }
+        guard !others.isEmpty else { return NSSound.beep() }
+        let terminals = others.compactMap { $0 as? TerminalView }
+        let documents = others.compactMap { $0 as? DocumentView }
+        confirmUnsaved(documents) { [weak self] in
+            self?.confirmIfBusy(terminals, noun: "panes") { [weak self] in
+                guard let self else { return }
+                // What's still there by the answer (a program may have ended
+                // meanwhile, taking its pane).
+                for pane in terminals where tab.container?.contains(pane) == true {
+                    self.removePane(pane, unsavedAsked: true)
+                }
+                for doc in documents where tab.documentPanes.contains(where: { $0 === doc }) {
+                    self.removeDocumentPane(doc)
+                }
+                if tab === self.selectedTab { self.focusLeaf(keep) }
+            }
+        }
+    }
+
     // MARK: Parking
 
     /// The focused pane can be parked: another terminal stays in view.

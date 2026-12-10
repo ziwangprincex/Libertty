@@ -244,8 +244,21 @@ enum SettingsRegistry {
             item(.interface, "Gestures", "Swipe for the sidebar", "sidebar-swipe",
                  .popup(options([("Option-swipe", "option"), ("Swipe", "swipe"), ("Off", "off")])),
                  help: "A two-finger swipe sideways over a terminal shows or hides the sidebar.", keywords: "gesture"),
+            bool(.interface, "Launch", "Open windows at launch", "initial-window",
+                 help: "Off: Libertty starts in the background, its sessions running on. The Dock icon, the menu bar or a hotkey brings last time's windows back.",
+                 keywords: "startup login background hidden window"),
+            item(.interface, "App Icon", "Show in the Dock and ⌘-Tab", "macos-hidden", .toggle(on: "never", off: "always"),
+                 help: "Off: Libertty's icon shows in the menu bar instead, its menu the way back to the windows.",
+                 keywords: "dock hide app switcher menu bar only accessory"),
             bool(.interface, "Sidebar", "Show the sidebar in new windows", "window-sidebar"),
             bool(.interface, "Sidebar", "Show files in the sidebar", "sidebar-files", keywords: "file tree"),
+            item(.interface, "Sidebar", "Tab name size", "sidebar-font-size", .stepper(10...20, step: 0.5, unit: "pt"),
+                 help: "The tabs' names in the sidebar, and the lines under them; the rows grow and shrink with them.",
+                 keywords: "sidebar text size font larger smaller tabs"),
+            item(.interface, "Toolbar", "Show the toolbar", "toolbar", .segmented(options([
+                ("Always", "always"), ("On Hover", "hover"), ("Hidden", "hidden"),
+            ])), help: "The window's top row: its buttons, and the tabs while they're along the top. Hidden or on hover, the panes take its room; on hover, it comes back over them when the pointer reaches the window's top edge.",
+                 keywords: "toolbar titlebar title bar top row hide auto-hide traffic lights"),
             item(.interface, "Animation", "Animation style", "animation", .segmented(options([("Snappy", "snappy"), ("Natural", "natural"), ("Off", "off")])),
                  keywords: "motion"),
         ]
@@ -285,16 +298,33 @@ enum SettingsRegistry {
                    keywords: "calt liga"),
             bool(.terminal, "Typography", "Thicken text", "font-thicken",
                  help: "Draws text with a heavier stroke: thin fonts read better on a low-resolution screen.", keywords: "bold weight stroke"),
+            bool(.terminal, "Typography", "Faux bold and italic", "font-synthetic-style",
+                 help: "When the font has no bold or italic of its own, draws them anyway: heavier, or slanted. Off, such text looks regular.",
+                 keywords: "synthetic synthesize oblique slant weight"),
             item(.terminal, "Colors", "Minimum text contrast", "minimum-contrast", .popup(options([
                 ("Off", "1"), ("1.1 · no invisible text", "1.1"), ("3 · easy to read", "3"), ("4.5 · WCAG AA", "4.5"), ("7 · WCAG AAA", "7"),
             ])), help: "Text that reads worse than this against its background is drawn white or black.", keywords: "improve readable"),
+            bool(.terminal, "Colors", "Keep text to the theme's colors", "force-theme-palette",
+                 help: "Text a program colors itself (24-bit or 256 colors) takes the nearest of the theme's colors.",
+                 keywords: "palette truecolor 256 force nearest"),
+            item(.terminal, "Colors", "Display P3 colors", "window-colorspace", .toggle(on: "display-p3", off: "srgb"),
+                 help: "Reads the theme's and programs' colors as Display P3: more saturated on a wide-gamut screen.",
+                 keywords: "colorspace color space wide gamut srgb p3"),
             item(.terminal, "Cursor", "Cursor style", "cursor-style", .popup(options([
                 ("Block", "block"), ("Bar", "bar"), ("Underline", "underline"), ("Hollow Block", "block_hollow"),
             ]))),
             item(.terminal, "Cursor", "Blinking", "cursor-style-blink", .popup(options([("As programs ask", ""), ("Blink", "true"), ("Steady", "false")])),
                  keywords: "cursor blink"),
+            item(.terminal, "Cursor", "Blink interval", "cursor-blink-interval", .stepper(100...2000, step: 50, unit: "ms"),
+                 help: "How long the blinking cursor stays on, and off. 1000 is slow, 350 fast.", keywords: "cursor blink speed rate"),
+            bool(.terminal, "Cursor", "Keep the cursor's style", "cursor-style-force",
+                 help: "Programs can't change the cursor's shape, such as an editor's bar while you type.",
+                 keywords: "force cursor shape decscusr"),
             bool(.terminal, "Cursor", "Cursor trail", "cursor-trail",
                  help: "A short trail fades behind the cursor as it moves. Off while Reduce Motion is on.", keywords: "animation effect"),
+            item(.terminal, "Cursor", "Trail style", "cursor-trail-style", .popup(options([
+                ("Fade out", "fade"), ("Smear", "smear"), ("Comet", "comet"), ("Ripple", "ripple"), ("Rainbow", "rainbow"),
+            ])), help: "What the trail looks like when the cursor jumps.", keywords: "cursor trail effect animation shader"),
             bool(.terminal, "Cursor", "Click to move the cursor", "cursor-click-to-move",
                  help: "A click in the command you're typing moves the cursor there.", keywords: "prompt click arrow"),
             item(.terminal, "Keyboard", "Option key", "macos-option-as-alt", .popup(options([
@@ -307,6 +337,10 @@ enum SettingsRegistry {
             item(.terminal, "Padding", "Horizontal padding", "window-padding-x", .stepper(0...100, step: 1, unit: "pt")),
             item(.terminal, "Padding", "Vertical padding", "window-padding-y", .stepper(0...100, step: 1, unit: "pt")),
             bool(.terminal, "Selection", "Copy on selection", "copy-on-select"),
+            bool(.terminal, "Selection", "Rounded corners", "selection-round-corners",
+                 help: "The selection's corners are rounded, where it steps in and out across lines too.", keywords: "selection round"),
+            bool(.terminal, "Selection", "Shine when copying", "copy-shine",
+                 help: "A light sweeps across what you copy. Off while Reduce Motion is on.", keywords: "copy animation flash"),
             bool(.terminal, "Autocomplete", "Suggest as you type", "autocomplete",
                  help: "At the shell's prompt, the likeliest way to go on from your history shows dimmed; → takes it. ⌃⇧Space lists more.",
                  keywords: "autosuggest ghost text completion history"),
@@ -319,6 +353,10 @@ enum SettingsRegistry {
                  help: "OSC 52: vim, tmux and remote shells use it.", keywords: "osc 52 copy"),
             item(.terminal, "Clipboard", "Programs may read the clipboard", "clipboard-read", .toggle(on: "allow", off: "deny"),
                  help: "Off by default: anything you copied would be readable.", keywords: "osc 52 paste"),
+            item(.terminal, "Links", "Links that open other apps", "app-links", .popup(options([
+                ("Ask first", "ask"), ("Open them", "allow"), ("Never open them", "deny"),
+            ])), help: "A program's link to another app (vscode:, slack:, zoommtg:). A link to a file that would run always asks.",
+                 keywords: "url scheme vscode slack zoom deep link open"),
             bool(.terminal, "Security", "Secure Keyboard Entry at password prompts", "secure-input-on-password",
                  help: "While a pane reads a password (sudo, ssh), other apps can't read the keys you type.",
                  keywords: "secure input password keyboard"),
@@ -392,12 +430,23 @@ enum SettingsRegistry {
                  keywords: "tray status item menubar"),
             bool(.notifications, "System Notifications", "Terminal notifications", "desktop-notifications",
                  help: "Programs can send notifications with OSC 9 or OSC 777, and say when they need you.", keywords: "osc alerts"),
+            item(.notifications, "Where Notifications Show", "Show notifications as", "notification-style", .popup(options([
+                ("macOS Banners", "system"), ("Cards in the Window", "window"), ("Banners and Cards", "both"),
+            ])), help: "A card shows in Libertty's window in front; a click on it goes to its pane, as a banner's does. It stays while you're in another app, and goes a few seconds after you're back.",
+                 keywords: "banner floating card toast in-app overlay"),
+            item(.notifications, "Where Notifications Show", "Cards show at", "notification-position", .popup(options([
+                ("Top Right", "top-right"), ("Top Center", "top-center"), ("Top Left", "top-left"),
+                ("Bottom Right", "bottom-right"), ("Bottom Center", "bottom-center"), ("Bottom Left", "bottom-left"),
+            ])), keywords: "card corner position floating notification"),
         ]
         for state in programStates {
             all.append(custom(.notifications, "Program Activity", state.englishTitle, id: "program-state:\(state.name)",
                               keys: ["program-status-indicator", "program-status-notify", "program-status-dock-badge", "program-status-sound"],
                               keywords: "agent status osc 7501 dock badge sound"))
         }
+        all.append(item(.notifications, "Program Activity", "Sound volume", "program-status-sound-volume",
+                        .slider(0...1, step: 0.05, percent: true),
+                        help: "How loud the states' sounds play.", keywords: "sound volume loud quiet activity"))
         all += [
             item(.notifications, "Long-Running Commands", "Notify when a command finishes", "notify-on-command-finish", .popup(options([
                 ("Never", "never"), ("When Libertty isn't in front", "unfocused"), ("Always", "always"),
@@ -522,16 +571,18 @@ enum SettingsShortcuts {
             e("Toggle Full Screen", "toggle_fullscreen"), e("Float on Top", "toggle_window_float_on_top"),
             e("Return to Default Size", "reset_window_size"), e("Show/Hide All Terminals", "toggle_visibility"),
             e("Show/Hide Sidebar", "toggle_sidebar"), e("Show/Hide Inspector", "toggle_inspector"),
-            e("Picture in Picture", "toggle_picture_in_picture"),
+            e("Show Toolbar", "reveal_toolbar"), e("Picture in Picture", "toggle_picture_in_picture"),
         ]),
         Group(title: "App", actions: [
             e("Command Palette…", "toggle_command_palette"), e("Settings…", "open_settings"), e("Open Config File", "open_config"),
             e("Reload Configuration", "reload_config"), e("Theme Editor…", "open_theme_editor"),
             e("Connect to Host…", "connect_to_host"), e("Quick Terminal", "toggle_quick_terminal"),
-            e("Secure Keyboard Entry", "toggle_secure_input"), e("Quit Libertty", "quit"),
+            e("Secure Keyboard Entry", "toggle_secure_input"), e("Copy Debug Info", "copy_debug_info"), e("Quit Libertty", "quit"),
         ]),
         Group(title: "Tabs", actions: [
-            e("New Tab", "new_tab"), e("Close Tab", "close_tab"), e("Show Previous Tab", "previous_tab"), e("Show Next Tab", "next_tab"),
+            e("New Tab", "new_tab"), e("Close Tab", "close_tab"), e("Close Other Tabs", "close_other_tabs"),
+            e("Show Previous Tab", "previous_tab"), e("Show Next Tab", "next_tab"),
+            e("Move Tab Left", "move_tab:-1"), e("Move Tab Right", "move_tab:1"),
             e("Show Last Tab", "last_tab"),
         ] + (1...8).map { e("Show Tab \($0)", "goto_tab:\($0)") } + [
             e("Show All Tabs", "toggle_tab_overview"), e("Change Tab Title…", "prompt_tab_title"),
@@ -542,6 +593,7 @@ enum SettingsShortcuts {
         Group(title: "Panes", actions: [
             e("Split Right", "new_split:right"), e("Split Left", "new_split:left"), e("Split Down", "new_split:down"),
             e("Split Up", "new_split:up"), e("Split Best Fit", "new_split:auto"), e("Close", "close_surface"),
+            e("Close Other Panes", "close_other_panes"), e("Copy Pane ID", "copy_pane_id"),
             e("Select Previous Split", "goto_split:previous"), e("Select Next Split", "goto_split:next"),
             e("Select Split Above", "goto_split:up"), e("Select Split Below", "goto_split:down"),
             e("Select Split Left", "goto_split:left"), e("Select Split Right", "goto_split:right"),
@@ -584,6 +636,8 @@ enum SettingsShortcuts {
         Group(title: "Workspaces", actions: [
             e("New Workspace…", "new_workspace"), e("Rename Workspace…", "rename_workspace"), e("Close Workspace", "close_workspace"),
             e("Show Next Workspace", "next_workspace"), e("Show Previous Workspace", "previous_workspace"),
+            e("Move Tab to Next Workspace", "move_tab_to_workspace:next"),
+            e("Move Tab to Previous Workspace", "move_tab_to_workspace:previous"),
         ]),
         Group(title: "Documents and Tools", actions: [
             e("Show Markdown Source", "toggle_markdown_source"), e("Edit Document", "toggle_editor"),

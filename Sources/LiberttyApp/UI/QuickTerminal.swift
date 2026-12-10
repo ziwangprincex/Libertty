@@ -145,7 +145,7 @@ final class QuickTerminal {
         if let window = controller.window {
             window.isMovable = false
             window.hasShadow = true
-            window.backgroundColor = config.resolvedTheme.background.nsColor
+            window.backgroundColor = config.terminalColor(config.resolvedTheme.background)
             window.contentView?.wantsLayer = true
             window.contentView?.layer?.cornerRadius = Radius.card
             window.contentView?.layer?.cornerCurve = .continuous

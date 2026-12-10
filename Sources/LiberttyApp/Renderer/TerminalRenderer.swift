@@ -1,11 +1,56 @@
 import CGhosttyVt
 import Metal
 import QuartzCore
+import simd
 
 struct RectInstance {
     var rect: SIMD4<Float>
     var color: UInt32
-    var pad: (UInt32, UInt32, UInt32) = (0, 0, 0)
+    /// Rounded corners, each one's radius in pixels: top-left in the low
+    /// byte, then top-right, bottom-right, bottom-left. 0: square.
+    var corners: UInt32 = 0
+    /// Bit 0: a fillet, the square without the quarter disk round the
+    /// corner bits 1–2 name (0 top-left, 1 top-right, 2 bottom-right, 3 bottom-left).
+    var shape: UInt32 = 0
+    var pad: UInt32 = 0
+
+    static func corners(topLeft: Float, topRight: Float, bottomRight: Float, bottomLeft: Float) -> UInt32 {
+        func byte(_ r: Float) -> UInt32 { UInt32(max(0, min(255, r.rounded()))) }
+        return byte(topLeft) | byte(topRight) << 8 | byte(bottomRight) << 16 | byte(bottomLeft) << 24
+    }
+}
+
+/// A cursor effect's or the copy shine's quad (Shaders.swift's `effect_*`).
+struct EffectInstance {
+    enum Kind: UInt32 { case solid = 1, streak, ring, shine }
+    /// Its corners, in triangle strip order: top-left, top-right, bottom-left, bottom-right.
+    var ab: SIMD4<Float>
+    var cd: SIMD4<Float>
+    var a: SIMD4<Float> = .zero
+    var b: SIMD4<Float> = .zero
+    var color: UInt32
+    var kind: UInt32
+    var corners: UInt32 = 0
+    var pad: UInt32 = 0
+
+    init(quad p: [SIMD2<Float>], a: SIMD4<Float> = .zero, b: SIMD4<Float> = .zero, color: UInt32, kind: Kind, corners: UInt32 = 0) {
+        ab = SIMD4(p[0].x, p[0].y, p[1].x, p[1].y)
+        cd = SIMD4(p[2].x, p[2].y, p[3].x, p[3].y)
+        self.a = a
+        self.b = b
+        self.color = color
+        self.kind = kind.rawValue
+        self.corners = corners
+    }
+
+    /// An axis-aligned rect's quad.
+    init(rect r: SIMD4<Float>, a: SIMD4<Float> = .zero, b: SIMD4<Float> = .zero, color: UInt32, kind: Kind, corners: UInt32 = 0) {
+        self.init(quad: [SIMD2(r.x, r.y), SIMD2(r.x + r.z, r.y), SIMD2(r.x, r.y + r.w), SIMD2(r.x + r.z, r.y + r.w)],
+                  a: a, b: b, color: color, kind: kind, corners: corners)
+    }
+
+    /// Its four corners.
+    var points: [SIMD2<Float>] { [SIMD2(ab.x, ab.y), SIMD2(ab.z, ab.w), SIMD2(cd.x, cd.y), SIMD2(cd.z, cd.w)] }
 }
 
 struct GlyphInstance {
@@ -44,6 +89,34 @@ final class TerminalRenderer {
         /// the default background (it's the padding's color already), a
         /// powerline glyph (drawn to fit its cell), or a prompt.
         var keepsPadding = false
+        /// The columns selected on it. The selection is drawn from every
+        /// row's at once: its corners depend on the rows above and below.
+        var selection: Range<Int>?
+    }
+
+    /// `cursor-trail-style`: what a jump of the cursor leaves behind.
+    enum TrailStyle: String, CaseIterable {
+        /// Copies of the cursor, fading from where it was.
+        case fade
+        /// The cursor stretches to its new place, its leading edge first.
+        case smear
+        /// A tail tapering behind it.
+        case comet
+        /// Its outline grows and fades where it lands.
+        case ripple
+        /// A tail in every color.
+        case rainbow
+
+        /// How long it plays.
+        var duration: CFTimeInterval {
+            switch self {
+            case .fade: 0.16
+            case .smear: 0.15
+            case .comet: 0.24
+            case .ripple: 0.4
+            case .rainbow: 0.3
+            }
+        }
     }
 
     /// `window-padding-color`: the padding in the background color, or in
@@ -59,12 +132,14 @@ final class TerminalRenderer {
         var rects: MTLBuffer?
         var glyphs: MTLBuffer?
         var bands: MTLBuffer?
+        var effects: MTLBuffer?
     }
 
     let device: MTLDevice
     private let queue: MTLCommandQueue
     private let rectPipeline: MTLRenderPipelineState
     private let glyphPipeline: MTLRenderPipelineState
+    private let effectPipeline: MTLRenderPipelineState
     private(set) var fonts: FontSet
     private var atlas: GlyphAtlas
 
@@ -82,6 +157,8 @@ final class TerminalRenderer {
     /// (`window-padding-color`): drawn first, where smooth scrolling doesn't move them.
     private var bandRects: [RectInstance] = []
     private var scratchGlyphs: [GlyphInstance] = []
+    /// Cursor effects and the copy shine, over the rects and under the text.
+    private var scratchEffects: [EffectInstance] = []
     private var codepoints = [UInt32](repeating: 0, count: 32)
 
     /// Grid origin inside the drawable, in pixels.
@@ -100,16 +177,32 @@ final class TerminalRenderer {
     var selectionForeground: RGB?
     /// The text under a block cursor (`cursor-text`); nil: the background.
     var cursorText: RGB?
-    /// `cursor-trail`: a short fading trail behind the cursor as it moves.
+    /// `cursor-trail`: a short fading trail behind the cursor as it moves,
+    /// and `cursor-trail-style`, what it looks like.
     var cursorTrail = false
-    /// The cursor's cell rect and grid place last frame, and the trail
-    /// being drawn: from where it was to where it went, since when.
+    var trailStyle = TrailStyle.fade
+    /// The cursor's cell rect, the rect it drew in (a bar's, an
+    /// underline's) and its grid place last frame; and the trail being
+    /// drawn: from where it was, since when.
     private var lastCursorRect: SIMD4<Float>?
+    private var lastCursorShape: SIMD4<Float>?
     private var lastCursorCell: (column: Int, row: Int)?
-    private var trail: (from: SIMD4<Float>, to: SIMD4<Float>, start: CFTimeInterval)?
-    /// A trail is fading: the view keeps drawing frames until it's gone.
-    var isAnimating: Bool { trail != nil }
-    static let trailDuration: CFTimeInterval = 0.16
+    private var trail: (from: SIMD4<Float>, fromShape: SIMD4<Float>, start: CFTimeInterval)?
+    /// A trail plays, or the copy shine: the view keeps drawing frames until it's done.
+    var isAnimating: Bool { trail != nil || shine != nil }
+    /// `cursor-style-force`: the cursor in this shape whatever a program asks (nil: as it asks).
+    var forcedCursorStyle: GhosttyCursorStyle?
+    /// `cursor-blink-interval`, in seconds: how long each half of a blink lasts.
+    var blinkInterval: TimeInterval = 0.6
+    /// `selection-round-corners`.
+    var roundSelection = true
+    /// `copy-shine`, and the shine sweeping the selection that was copied:
+    /// which columns of which rows, since when.
+    var copyShine = true
+    private var shine: (spans: [Range<Int>?], start: CFTimeInterval)?
+    static let shineDuration: CFTimeInterval = 0.5
+    /// The time effects are drawn at (snapshots set it, to draw one at a given moment).
+    var clock: () -> CFTimeInterval = CACurrentMediaTime
     /// Below 1 the default background is translucent (`background-opacity`);
     /// cells with their own background color stay opaque.
     var backgroundOpacity: Double = 1
@@ -119,6 +212,20 @@ final class TerminalRenderer {
     /// blocks and powerline glyphs keep their colors (they meet backgrounds
     /// on purpose), as in Ghostty; emoji have their own.
     var minimumContrast: Double = 1
+    /// `force-theme-palette`: text a program colors itself (24-bit, or
+    /// palette entries 16–255) in the nearest of the theme's 16 colors and
+    /// its text color, as the eye judges nearness (OKLab).
+    var forceThemePalette = false {
+        didSet { if forceThemePalette != oldValue { themedColors.removeAll() } }
+    }
+    /// `window-colorspace`: the space the drawable's values are in (its
+    /// layer says so to the compositor; thumbnails are tagged with it).
+    var colorSpace = CGColorSpace(name: CGColorSpace.sRGB)!
+    /// The colors text may be forced to, and what each color asked for
+    /// became (a frame of 24-bit text asks for the same few again and again).
+    private var themeTextColors: [OKLab] = []
+    private var themeTextRGB: [RGB] = []
+    private var themedColors: [UInt32: RGB] = [:]
     /// A full-screen program's screen: `extend` carries its edges anyway.
     private var alternateScreen = false
     /// Far enough past the grid to reach every drawable's edge (the GPU clips).
@@ -172,7 +279,7 @@ final class TerminalRenderer {
         guard let queue = device.makeCommandQueue() else { throw TerminalError.libghostty("command queue") }
         self.queue = queue
         atlas = GlyphAtlas.shared(device: device, fonts: fonts)
-        (rectPipeline, glyphPipeline, imagePipeline) = try Self.pipelines(device)
+        (rectPipeline, glyphPipeline, imagePipeline, effectPipeline) = try Self.pipelines(device)
 
         var s: GhosttyRenderState?
         guard ghostty_render_state_new(nil, &s) == GHOSTTY_SUCCESS, let s,
@@ -182,7 +289,8 @@ final class TerminalRenderer {
         state = s
     }
 
-    private typealias Pipelines = (rect: MTLRenderPipelineState, glyph: MTLRenderPipelineState, image: MTLRenderPipelineState)
+    private typealias Pipelines = (rect: MTLRenderPipelineState, glyph: MTLRenderPipelineState, image: MTLRenderPipelineState,
+                                   effect: MTLRenderPipelineState)
     nonisolated(unsafe) private static var compiled: [ObjectIdentifier: Pipelines] = [:]
     private static let compiledLock = NSLock()
 
@@ -210,7 +318,7 @@ final class TerminalRenderer {
             return try device.makeRenderPipelineState(descriptor: desc)
         }
         let made = (try pipeline("rect_vertex", "rect_fragment"), try pipeline("glyph_vertex", "glyph_fragment"),
-                    try pipeline("image_vertex", "image_fragment"))
+                    try pipeline("image_vertex", "image_fragment"), try pipeline("effect_vertex", "effect_fragment"))
         compiled[ObjectIdentifier(device)] = made
         return made
     }
@@ -278,10 +386,27 @@ final class TerminalRenderer {
         selectionForeground = theme.selectionForeground
         cursorText = theme.cursorText
         cursorTrail = config.cursorTrail
+        trailStyle = config.cursorTrailStyle
+        forcedCursorStyle = config.cursorStyleForce ? Self.cursorStyle(config.cursorStyle) : nil
+        blinkInterval = Double(config.cursorBlinkInterval) / 1000
+        roundSelection = config.selectionRoundCorners
+        copyShine = config.copyShine
         ligatures = config.ligatures
         backgroundOpacity = config.paneOpacity
         paddingColor = config.windowPaddingColor
         minimumContrast = config.minimumContrast
+        forceThemePalette = config.forceThemePalette
+        colorSpace = config.windowColorspace.cgColorSpace
+    }
+
+    /// The config's cursor style as libghostty-vt names it.
+    static func cursorStyle(_ style: Config.CursorStyle) -> GhosttyCursorStyle {
+        switch style {
+        case .block: GHOSTTY_CURSOR_STYLE_BLOCK
+        case .bar: GHOSTTY_CURSOR_STYLE_BAR
+        case .underline: GHOSTTY_CURSOR_STYLE_UNDERLINE
+        case .block_hollow: GHOSTTY_CURSOR_STYLE_BLOCK_HOLLOW
+        }
     }
 
     /// The current frame as an image (tab overview thumbnails), `width` ×
@@ -298,7 +423,7 @@ final class TerminalRenderer {
         texture.getBytes(&pixels, bytesPerRow: width * 4, from: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0)
         return pixels.withUnsafeMutableBytes { raw in
             CGContext(data: raw.baseAddress, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
-                      space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                      space: colorSpace,
                       bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)?
                 .makeImage()
         }
@@ -338,14 +463,14 @@ final class TerminalRenderer {
         let changed = dirty != GHOSTTY_RENDER_STATE_DIRTY_FALSE || force || highlightsChanged || imagesChanged || atlasMoved
             || cursorChanged || copyCursor != drawnCopyCursor
         let ghostChanged = ghost != drawnGhost
-        guard changed || offsetChanged || trail != nil || ghostChanged else { return false }
+        guard changed || offsetChanged || isAnimating || ghostChanged else { return false }
         drawnCursor = cursorKey
         drawnCopyCursor = copyCursor
         drawnGhost = ghost
-        // Only the offset moved, or a trail fades, or the suggestion changed:
+        // Only the offset moved, or a trail fades (or the shine), or the suggestion changed:
         // the rows stand; the instances are put together again (the shader
         // shifts them).
-        if !changed, pixelOffset == 0 || belowRow != nil || ((trail != nil || ghostChanged) && !offsetChanged) {
+        if !changed, pixelOffset == 0 || belowRow != nil || ((isAnimating || ghostChanged) && !offsetChanged) {
             if pixelOffset == 0 { belowRow = nil }
             assembleInstances(colors: defaultColors(), focused: lastFocused)
             return true
@@ -359,6 +484,7 @@ final class TerminalRenderer {
 
         let colors = defaultColors()
         background = colors.background
+        lastForeground = colors.foreground
         alternateScreen = session.renderedAlternateScreen
 
         let rebuildAll = dirty == GHOSTTY_RENDER_STATE_DIRTY_FULL || rows.count != Int(rowCount) || force || atlasMoved
@@ -423,6 +549,16 @@ final class TerminalRenderer {
         prepare(session, focused: focused, force: false)
     }
 
+    /// As if the cursor had been in that cell last frame, a block: the next
+    /// frame takes where it is now for a jump from there (snapshots).
+    func pretendCursorWas(column: Int, row: Int) {
+        let cw = Float(fonts.cellWidth), ch = Float(fonts.cellHeight)
+        let cell = SIMD4(origin.x + Float(column) * cw, origin.y + Float(row) * ch, cw, ch)
+        lastCursorRect = cell
+        lastCursorShape = cell
+        lastCursorCell = (column, row)
+    }
+
     /// Images shown by placeholder cells, from this frame's rows.
     private func updatePlaceholderDraws() {
         guard !virtualPlacements.isEmpty else {
@@ -437,6 +573,51 @@ final class TerminalRenderer {
 
     /// This frame's 256 colors (underline colors may name one).
     private var framePalette = [GhosttyColorRgb](repeating: GhosttyColorRgb(), count: 256)
+
+    /// `force-theme-palette`'s choices: the theme's 16 colors as this frame
+    /// has them (a program may have changed one, OSC 4) and its text color.
+    /// Returns whether they changed (what was forced before is stale).
+    private func updateThemeTextColors(_ colors: Colors) -> Bool {
+        let now = framePalette.prefix(16).map { RGB($0.r, $0.g, $0.b) } + [colors.foreground]
+        guard now != themeTextRGB else { return false }
+        themeTextRGB = now
+        themeTextColors = now.map(OKLab.init)
+        themedColors.removeAll()
+        return true
+    }
+
+    /// The theme color text in `color` is drawn in (`force-theme-palette`).
+    private func themed(_ color: RGB) -> RGB {
+        guard !themeTextRGB.isEmpty else { return color }
+        let key = color.packed()
+        if let hit = themedColors[key] { return hit }
+        let result = Self.nearest(to: color, among: themeTextRGB, labs: themeTextColors) ?? color
+        if themedColors.count > 4096 { themedColors.removeAll(keepingCapacity: true) }
+        themedColors[key] = result
+        return result
+    }
+
+    /// The color of `choices` nearest `color` in OKLab (`labs` are theirs, in order); nil with none.
+    static func nearest(to color: RGB, among choices: [RGB], labs: [OKLab]? = nil) -> RGB? {
+        let target = OKLab(color)
+        let labs = labs ?? choices.map(OKLab.init)
+        var best: (index: Int, distance: Double)?
+        for (i, lab) in labs.enumerated() {
+            let d = target.distance(to: lab)
+            if best == nil || d < best!.distance { best = (i, d) }
+        }
+        return best.map { choices[$0.index] }
+    }
+
+    /// Whether a style color is one a program picked itself: 24-bit, or a
+    /// palette entry past the theme's 16.
+    private static func programChosen(_ color: GhosttyStyleColor) -> Bool {
+        switch color.kind {
+        case GHOSTTY_STYLE_COLOR_RGB: true
+        case GHOSTTY_STYLE_COLOR_PALETTE: color.value.palette >= 16
+        default: false
+        }
+    }
 
     /// SGR 58: the underline's own color, when a program set one (Neovim's diagnostics).
     private func underlineColor(_ style: GhosttyStyle) -> UInt32? {
@@ -517,6 +698,9 @@ final class TerminalRenderer {
         _ = framePalette.withUnsafeMutableBufferPointer {
             ghostty_render_state_get(state, GHOSTTY_RENDER_STATE_DATA_COLOR_PALETTE, $0.baseAddress)
         }
+        // The theme's colors changed under forced text: every row's text again.
+        let choicesChanged = forceThemePalette && updateThemeTextColors(colors)
+        let all = all || choicesChanged
         var y = 0
         while ghostty_render_state_row_iterator_next(rowIterator), y < rows.count {
             defer { y += 1 }
@@ -685,6 +869,8 @@ final class TerminalRenderer {
             if paddingColor != .background, graphemes > 0, Self.isPowerline(cp) { row.keepsPadding = true }
 
             guard graphemes > 0, !style.invisible else { continue }
+            // (Reversed, the text is in what was asked for as the background.)
+            if forceThemePalette, Self.programChosen(style.inverse ? style.bg_color : style.fg_color) { fg = themed(fg) }
             if minimumContrast > 1, !Self.isGraphicsElement(cp) {
                 fg = fg.readable(on: bg ?? colors.background, minimum: minimumContrast)
             }
@@ -734,12 +920,9 @@ final class TerminalRenderer {
             }
         }
 
-        // Selection sits over cell backgrounds and under the text.
-        if let selection {
-            row.rects.append(RectInstance(
-                rect: SIMD4(origin.x + Float(selection.lowerBound) * cw, top, Float(selection.count) * cw, ch),
-                color: selectionColor.packed()))
-        }
+        // (Drawn over the cell backgrounds and under the text, with the rows'
+        // round it: assembleInstances.)
+        row.selection = selection.map { $0.lowerBound..<($0.upperBound + 1) }
         return row
     }
 
@@ -791,6 +974,7 @@ final class TerminalRenderer {
     private func assembleInstances(colors: Colors, focused: Bool) {
         scratchRects.removeAll(keepingCapacity: true)
         scratchGlyphs.removeAll(keepingCapacity: true)
+        scratchEffects.removeAll(keepingCapacity: true)
         // Above the first row and below the last (or the one smooth
         // scrolling shows under it), their cells' colors.
         bandRects.removeAll(keepingCapacity: true)
@@ -812,6 +996,15 @@ final class TerminalRenderer {
         }
         for row in rows {
             scratchRects.append(contentsOf: row.rects)
+        }
+        // The selection over the cells' backgrounds, its outline from every
+        // row's columns (rounded where it turns, `selection-round-corners`).
+        if rows.contains(where: { $0.selection != nil }) {
+            scratchRects += selectionShapes(rows.map(\.selection))
+        }
+        if let s = shine {
+            let progress = Float((clock() - s.start) / Self.shineDuration)
+            if progress >= 1 || progress < 0 { shine = nil } else { scratchEffects += shineEffects(s.spans, progress: progress) }
         }
         if let belowRow { scratchRects.append(contentsOf: belowRow.rects) }
         if !searchHighlights.isEmpty {
@@ -846,7 +1039,7 @@ final class TerminalRenderer {
         var blockCell: (row: Int, col: Int)?
         cursorBlinks = cursor.blinking && focused && preedit.isEmpty && copyCursor == nil
         // A trail runs out even while the cursor isn't drawn (a blink's off half).
-        if let t = trail, CACurrentMediaTime() - t.start >= Self.trailDuration { trail = nil }
+        if let t = trail, clock() - t.start >= trailStyle.duration { trail = nil }
         if !preedit.isEmpty, cursor.viewport_has_value {
             appendPreedit(at: cursor, colors: colors)
         } else if cursorBlinks, !blinkOn {
@@ -865,35 +1058,46 @@ final class TerminalRenderer {
             let color = colors.cursor.packed()
             let thin = max(1, Float(fonts.scale * 1.5).rounded())
 
-            // `cursor-trail`: where it moved from fades out behind it.
+            // `cursor-style-force`: the configured shape, whatever the program asked for.
+            var style = forcedCursorStyle ?? cursor.visual_style
+            if !focused || copyCursor != nil { style = GHOSTTY_CURSOR_STYLE_BLOCK_HOLLOW }
             let cell = SIMD4(left, top, width, ch)
+            // Where it draws: a bar's or an underline's strip of the cell.
+            let shape = switch style {
+            case GHOSTTY_CURSOR_STYLE_BAR: SIMD4(left, top, thin, ch)
+            case GHOSTTY_CURSOR_STYLE_UNDERLINE: SIMD4(left, top + ch - thin, width, thin)
+            default: cell
+            }
+
+            // `cursor-trail`: where it moved from fades out behind it.
             let place = (column: Int(column), row: Int(cursor.viewport_y))
             if cursorTrail, focused, !Motion.reduced {
-                let now = CACurrentMediaTime()
+                let now = clock()
                 // A jump of the cursor itself: not the cells changing size
                 // (a font zoom, a resize), nor typing or output going on.
                 if let last = lastCursorRect, let from = lastCursorCell, last.z == cell.z, last.w == cell.w,
                    Self.isJump(from: from, to: place) {
-                    trail = (last, cell, now)
+                    trail = (last, lastCursorShape ?? last, now)
                 }
                 lastCursorRect = cell
+                lastCursorShape = shape
                 lastCursorCell = place
                 if let t = trail {
-                    let progress = Float((now - t.start) / Self.trailDuration)
-                    if progress >= 1 {
+                    let progress = Float((now - t.start) / trailStyle.duration)
+                    if progress >= 1 || progress < 0 {
                         trail = nil
                     } else {
-                        scratchRects += Self.trailRects(from: t.from, to: cell, progress: progress, color: colors.cursor)
+                        appendTrail(from: t.from, fromShape: t.fromShape, to: cell, shape: shape, progress: progress,
+                                    color: colors.cursor)
                     }
                 }
             } else {
                 lastCursorRect = nil
+                lastCursorShape = nil
                 lastCursorCell = nil
                 trail = nil
             }
 
-            var style = cursor.visual_style
-            if !focused || copyCursor != nil { style = GHOSTTY_CURSOR_STYLE_BLOCK_HOLLOW }
             switch style {
             case GHOSTTY_CURSOR_STYLE_BLOCK:
                 scratchRects.append(RectInstance(rect: SIMD4(left, top, width, ch), color: color))
@@ -1021,6 +1225,197 @@ final class TerminalRenderer {
         }
     }
 
+    /// The trail `progress` of the way through, in `trailStyle`'s look.
+    private func appendTrail(from: SIMD4<Float>, fromShape: SIMD4<Float>, to cell: SIMD4<Float>, shape: SIMD4<Float>,
+                             progress: Float, color: RGB) {
+        switch trailStyle {
+        case .fade:
+            scratchRects += Self.trailRects(from: from, to: cell, progress: progress, color: color)
+        case .smear:
+            if let quad = Self.smearQuad(from: fromShape, to: shape, progress: progress) {
+                scratchEffects.append(EffectInstance(quad: quad, color: color.packed(), kind: .solid))
+            }
+        case .comet, .rainbow:
+            if let streak = Self.streak(from: from, to: cell, progress: progress, color: color, rainbow: trailStyle == .rainbow) {
+                scratchEffects.append(streak)
+            }
+        case .ripple:
+            scratchEffects.append(Self.ripple(around: cell, progress: progress, color: color, scale: Float(fonts.scale)))
+        }
+    }
+
+    /// `smear`: the cursor's shape stretched from where it was to where it
+    /// is, `progress` of the way: each corner on its way from its old place
+    /// to its new one, those leading the move arriving first and the
+    /// trailing ones last, so it pulls out ahead and catches up. Nil once
+    /// it's back to the cursor's own shape (or it didn't move).
+    static func smearQuad(from: SIMD4<Float>, to: SIMD4<Float>, progress: Float) -> [SIMD2<Float>]? {
+        let p = max(0, min(1, progress))
+        func corners(_ r: SIMD4<Float>) -> [SIMD2<Float>] {
+            [SIMD2(r.x, r.y), SIMD2(r.x + r.z, r.y), SIMD2(r.x, r.y + r.w), SIMD2(r.x + r.z, r.y + r.w)]
+        }
+        let old = corners(from), new = corners(to)
+        let center = SIMD2(to.x + to.z / 2, to.y + to.w / 2)
+        let motion = center - SIMD2(from.x + from.z / 2, from.y + from.w / 2)
+        let distance = simd_length(motion)
+        guard distance > 0.5 else { return nil }
+        let direction = motion / distance
+        let quad = (0..<4).map { i -> SIMD2<Float> in
+            let offset = new[i] - center
+            // 1: the corner on both sides it moves toward; -1: the far one.
+            let lead = ((offset.x < 0 ? -1 : 1) * direction.x + (offset.y < 0 ? -1 : 1) * direction.y)
+                / max(0.001, abs(direction.x) + abs(direction.y))
+            let span = 1 - 0.55 * (lead + 1) / 2
+            let t = min(1, p / span)
+            let eased = 1 - (1 - t) * (1 - t) * (1 - t)
+            return old[i] + (new[i] - old[i]) * eased
+        }
+        guard zip(quad, new).contains(where: { simd_length($0 - $1) > 0.5 }) else { return nil }
+        return quad
+    }
+
+    /// `comet` (and `rainbow`): a tail from the cursor's old cell to its new
+    /// one, as wide as the cursor at its head and tapering away from it,
+    /// fainter toward its end; the end catches up and it fades as `progress`
+    /// goes. Nil once it's too short to see.
+    static func streak(from: SIMD4<Float>, to: SIMD4<Float>, progress: Float, color: RGB, rainbow: Bool) -> EffectInstance? {
+        let p = max(0, min(1, progress))
+        let center = SIMD2(to.x + to.z / 2, to.y + to.w / 2)
+        let start = SIMD2(from.x + from.z / 2, from.y + from.w / 2)
+        let eased = 1 - (1 - p) * (1 - p)
+        let tail = start + (center - start) * eased
+        let distance = simd_length(center - tail)
+        guard distance > 1 else { return nil }
+        let along = (center - tail) / distance, across = SIMD2(-along.y, along.x)
+        // It ends where its way in meets the cursor's edge (the cursor draws itself).
+        let reach = min(along.x != 0 ? to.z / 2 / abs(along.x) : .infinity, along.y != 0 ? to.w / 2 / abs(along.y) : .infinity)
+        let head = center - along * reach
+        let length = distance - reach
+        guard length > 1 else { return nil }
+        // The cursor's own extent across the way it moved.
+        let headWidth = abs(across.x) * to.z + abs(across.y) * to.w
+        let half = headWidth / 2 + 1, margin: Float = 1
+        return EffectInstance(
+            quad: [tail + across * half - along * margin, head + across * half + along * margin,
+                   tail - across * half - along * margin, head - across * half + along * margin],
+            a: SIMD4(tail.x, tail.y, head.x, head.y),
+            b: SIMD4(headWidth * 0.15, headWidth, 0.8 * (1 - p), rainbow ? p * 0.6 : -1),
+            color: color.packed(), kind: .streak)
+    }
+
+    /// `ripple`: the cursor's outline, grown `progress` of the way out from
+    /// its cell and fading as it goes.
+    static func ripple(around cell: SIMD4<Float>, progress: Float, color: RGB, scale: Float) -> EffectInstance {
+        let p = max(0, min(1, progress))
+        let eased = 1 - (1 - p) * (1 - p) * (1 - p)
+        let grow = eased * max(cell.z, cell.w) * 1.2
+        let center = SIMD2(cell.x + cell.z / 2, cell.y + cell.w / 2)
+        let half = SIMD2(cell.z / 2, cell.w / 2) + grow
+        let width = max(1.5, 1.5 * scale)
+        let radius = min(half.x, half.y) * (0.2 + 0.5 * eased)
+        let reach = half + width + 2
+        return EffectInstance(
+            rect: SIMD4(center.x - reach.x, center.y - reach.y, reach.x * 2, reach.y * 2),
+            a: SIMD4(center.x, center.y, half.x, half.y), b: SIMD4(radius, width, 0.9 * (1 - p) * (1 - p), 0),
+            color: color.packed(), kind: .ring)
+    }
+
+    // MARK: Selection
+
+    /// The corners' radius of a rounded selection, in pixels.
+    var selectionRadius: Float { (min(Float(fonts.cellWidth) * 0.4, Float(fonts.cellHeight) * 0.25)).rounded() }
+
+    private func selectionShapes(_ spans: [Range<Int>?]) -> [RectInstance] {
+        Self.selectionShapes(spans, origin: origin, cell: SIMD2(Float(fonts.cellWidth), Float(fonts.cellHeight)),
+                             radius: roundSelection ? selectionRadius : 0, color: selectionColor.packed())
+    }
+
+    /// The selection, a rect a row (`spans`: the columns selected on each
+    /// row, top to bottom), as its outline goes: with `radius`, a corner
+    /// where it turns outward is rounded, and where it turns inward (a
+    /// selection across lines that steps in or out) a fillet in the corner
+    /// beside it rounds that one too. A corner where the row above or below
+    /// carries the edge straight on stays square.
+    static func selectionShapes(_ spans: [Range<Int>?], origin: SIMD2<Float>, cell: SIMD2<Float>, radius: Float,
+                                color: UInt32) -> [RectInstance] {
+        var shapes: [RectInstance] = []
+        func covers(_ y: Int, _ x: Int) -> Bool { y >= 0 && y < spans.count && spans[y]?.contains(x) == true }
+        for (y, span) in spans.enumerated() {
+            guard let span, !span.isEmpty else { continue }
+            let s = span.lowerBound, e = span.upperBound
+            let left = origin.x + Float(s) * cell.x, right = origin.x + Float(e) * cell.x
+            let top = origin.y + Float(y) * cell.y, bottom = top + cell.y
+            let rect = SIMD4(left, top, right - left, cell.y)
+            guard radius > 0 else {
+                shapes.append(RectInstance(rect: rect, color: color))
+                continue
+            }
+            // Each corner's neighbours in the rows above and below: the cell
+            // just outside its edge, and the one just inside.
+            let upOut = covers(y - 1, s - 1), upIn = covers(y - 1, s)
+            let upEndIn = covers(y - 1, e - 1), upEndOut = covers(y - 1, e)
+            let downOut = covers(y + 1, s - 1), downIn = covers(y + 1, s)
+            let downEndIn = covers(y + 1, e - 1), downEndOut = covers(y + 1, e)
+            let r = min(radius, rect.z / 2, rect.w / 2)
+            shapes.append(RectInstance(rect: rect, color: color, corners: RectInstance.corners(
+                topLeft: upIn ? 0 : r, topRight: upEndIn ? 0 : r, bottomRight: downEndIn ? 0 : r, bottomLeft: downIn ? 0 : r)))
+            // Inner corners: the row above or below goes on past this one's end.
+            let f = min(radius, cell.x / 2, cell.y / 2)
+            func fillet(_ x: Float, _ y: Float, round corner: UInt32) {
+                shapes.append(RectInstance(rect: SIMD4(x, y, f, f), color: color, shape: 1 | corner << 1))
+            }
+            if upOut && upIn { fillet(left - f, top, round: 3) }
+            if upEndIn && upEndOut { fillet(right, top, round: 2) }
+            if downOut && downIn { fillet(left - f, bottom - f, round: 0) }
+            if downEndIn && downEndOut { fillet(right, bottom - f, round: 1) }
+        }
+        return shapes
+    }
+
+    /// Start the copy shine (`copy-shine`) over what was selected in the
+    /// last frame (⌘C, copy on select, copy mode's y, which leaves nothing
+    /// selected). Whether it started: with nothing selected, or Reduce
+    /// Motion on, it doesn't.
+    @discardableResult
+    func shineSelection() -> Bool {
+        guard copyShine, !Motion.reduced else { return false }
+        let spans = rows.map(\.selection)
+        guard spans.contains(where: { $0 != nil }) else { return false }
+        shine = (spans, clock())
+        return true
+    }
+
+    /// The shine `p` of the way across: a slanted band of light sweeping
+    /// the selection's rows from its left to past its right, brightening
+    /// and fading as it goes.
+    private func shineEffects(_ spans: [Range<Int>?], progress p: Float) -> [EffectInstance] {
+        let shapes = selectionShapes(spans).filter { $0.shape == 0 }
+        guard let first = shapes.first else { return [] }
+        var minX = first.rect.x, maxX = first.rect.x + first.rect.z, minY = first.rect.y, maxY = first.rect.y + first.rect.w
+        for r in shapes {
+            minX = min(minX, r.rect.x)
+            maxX = max(maxX, r.rect.x + r.rect.z)
+            minY = min(minY, r.rect.y)
+            maxY = max(maxY, r.rect.y + r.rect.w)
+        }
+        let halfWidth = max(Float(fonts.cellWidth) * 2.5, (maxX - minX) * 0.08)
+        let slant = min(0.4, (maxX - minX) / max(1, maxY - minY) * 0.25)
+        let eased = p < 0.5 ? 2 * p * p : 1 - (2 - 2 * p) * (2 - 2 * p) / 2
+        // From wholly before its left edge to wholly past its right.
+        let from = minX - halfWidth, to = maxX + halfWidth + (maxY - minY) * slant
+        let center = from + (to - from) * eased
+        let strength = 0.6 * sin(Float.pi * p)
+        // Light on a selection dark enough to show it; on a pale one, the text's color.
+        let light = selectionColor.luminance < 0.7 ? RGB(255, 255, 255) : lastForeground
+        return shapes.map {
+            EffectInstance(rect: $0.rect, a: SIMD4(center, halfWidth, slant, strength), b: SIMD4(minY, 0, 0, 0),
+                           color: light.packed(), kind: .shine, corners: $0.corners)
+        }
+    }
+
+    /// The default text color, as of the last rows built.
+    private var lastForeground = RGB(255, 255, 255)
+
     // MARK: GPU
 
     /// Lay the composition out cell by cell from the cursor: an opaque backing
@@ -1121,6 +1516,7 @@ final class TerminalRenderer {
         let rectBuffer = upload(scratchRects, into: &frame.rects)
         let glyphBuffer = upload(scratchGlyphs, into: &frame.glyphs)
         let bandBuffer = upload(bandRects, into: &frame.bands)
+        let effectBuffer = upload(scratchEffects, into: &frame.effects)
 
         let pass = MTLRenderPassDescriptor()
         pass.colorAttachments[0].texture = target
@@ -1160,6 +1556,14 @@ final class TerminalRenderer {
             encoder.setVertexBytes(&uniforms, length: MemoryLayout<Uniforms>.stride, index: 1)
             encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4,
                                    instanceCount: scratchRects.count)
+        }
+        if let effectBuffer, !scratchEffects.isEmpty {
+            // Cursor effects and the copy shine: over the rects, under the text.
+            encoder.setRenderPipelineState(effectPipeline)
+            encoder.setVertexBuffer(effectBuffer, offset: 0, index: 0)
+            encoder.setVertexBytes(&uniforms, length: MemoryLayout<Uniforms>.stride, index: 1)
+            encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4,
+                                   instanceCount: scratchEffects.count)
         }
         drawImages(.belowText, encoder, &uniforms)
         if let glyphBuffer, !scratchGlyphs.isEmpty {

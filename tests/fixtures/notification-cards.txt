@@ -1,0 +1,48 @@
+# Notifications as cards in the window (`notification-style = window`;
+# tests/run.sh writes it to a config of this run's own, which set_setting
+# changes): a card over the panes in place of a banner, at
+# notification-position; a click goes to its pane and takes the card away.
+# (A probe's app is never active: every pane counts as out of sight.)
+wait:0.8
+expect-looks:cards=0
+type:printf '\033]9;Build finished\a'
+key:enter
+wait:1.0
+# In the inbox, unread, as ever; a card, no banner.
+expect-status:inbox=1 posted=0 unread=1 cards=1
+expect-card:Build finished
+expect-looks:cards=1,cards-at=top-right
+shot:notification-card.png
+# Where the cards are follows the setting, the card already there with it.
+action:set_setting:notification-position=bottom-left
+wait:0.8
+expect-looks:cards-at=bottom-left
+action:set_setting:notification-position=top-center
+wait:0.8
+expect-looks:cards-at=top-center
+# Three at most: the oldest goes.
+type:printf '\033]9;Second\a'; sleep 0.3; printf '\033]9;Third\a'; sleep 0.3; printf '\033]9;Fourth\a'
+key:enter
+wait:1.5
+expect-looks:cards=3
+expect-card:Fourth
+expect-status:posted=0 cards=4
+# A click on the newest goes to its pane and takes it away.
+click-card:1
+expect-looks:cards=2
+# Both: a banner and a card.
+action:set_setting:notification-style=both
+wait:0.8
+type:printf '\033]9;Both ways\a'
+key:enter
+wait:1.0
+expect-status:posted=1 cards=5
+expect-card:Both ways
+# System (the default): banners only, as before.
+action:set_setting:notification-style=system
+wait:0.8
+type:printf '\033]9;Banner only\a'
+key:enter
+wait:1.0
+expect-status:posted=2 cards=5
+expect-looks:cards=3

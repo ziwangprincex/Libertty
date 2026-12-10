@@ -320,7 +320,7 @@ extension TerminalWindowController {
             container.headerSource = self
             container.headers = config.paneHeaders
             container.autobalance = config.splitAutobalance
-            container.cardColor = config.resolvedTheme.background.nsColor.withAlphaComponent(config.paneOpacity)
+            container.cardColor = config.terminalColor(config.resolvedTheme.background, alpha: config.paneOpacity)
             container.updateHeaders()
         }
         guard (tab.container?.views.count ?? 0) > 1 else { return }

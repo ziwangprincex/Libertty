@@ -1,0 +1,33 @@
+# The sidebar's text size (`sidebar-font-size`; tests/run.sh gives this run
+# a config of its own, which set_setting writes): the tabs' names at that
+# size, and their rows as much taller or shorter, with a second line
+# (sidebar-rows = comfortable) or without (compact).
+#
+# The default: 13.5-point names in 44-point rows (with 2 between them).
+wait:0.8
+expect-looks:sidebar-font=13.5,sidebar-row=46
+tab:new
+wait:0.5
+expect-selection-card:at-default
+action:set_setting:sidebar-font-size=17
+wait:1.0
+expect-looks:sidebar-font=17,sidebar-row=57
+# The selected tab's card follows its row.
+expect-selection-card:bigger
+shot:sidebar-text-17.png
+# One line a row: shorter, at the same size.
+action:set_setting:sidebar-rows=compact
+wait:0.8
+expect-looks:sidebar-font=17,sidebar-row=42
+action:set_setting:sidebar-font-size=11
+wait:0.8
+expect-looks:sidebar-font=11,sidebar-row=28
+expect-selection-card:smaller-compact
+action:set_setting:sidebar-rows=comfortable
+wait:0.8
+expect-looks:sidebar-font=11,sidebar-row=38
+# Back to the default: the rows as they were.
+action:set_setting:sidebar-font-size=13.5
+wait:0.8
+expect-looks:sidebar-font=13.5,sidebar-row=46
+expect-selection-card:back

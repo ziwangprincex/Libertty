@@ -1208,6 +1208,26 @@ final class TerminalSession {
         markRenderPending()
     }
 
+    /// Select from one viewport cell to another, both included, as a stream
+    /// of text or (`rectangle`) a block (snapshots).
+    func select(from a: (col: Int, row: Int), to b: (col: Int, row: Int), rectangle: Bool = false) {
+        lock.withLock {
+            func ref(_ c: (col: Int, row: Int)) -> GhosttyGridRef? {
+                var point = GhosttyPoint()
+                point.tag = GHOSTTY_POINT_TAG_VIEWPORT
+                point.value.coordinate = GhosttyPointCoordinate(
+                    x: UInt16(clamping: max(0, min(c.col, Int(size.cols) - 1))),
+                    y: UInt32(clamping: max(0, min(c.row, Int(size.rows) - 1))))
+                var r = GhosttyGridRef()
+                return ghostty_terminal_grid_ref(terminal, point, &r) == GHOSTTY_SUCCESS ? r : nil
+            }
+            guard let start = ref(a), let end = ref(b) else { return }
+            var selection = GhosttySelection(start: start, end: end, rectangle: rectangle)
+            _ = ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_SELECTION, &selection)
+        }
+        markRenderPending()
+    }
+
     /// No selection anymore; whether there was one.
     @discardableResult
     func clearSelection() -> Bool {

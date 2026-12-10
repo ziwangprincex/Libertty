@@ -272,7 +272,9 @@ final class UpdateController: NSObject {
                     probeLog.append("installed \(release.version) over \(app.path)")
                     return hideProgress()
                 }
-                Updater.relaunch(app.path, inBackground: quietly)
+                // Windows open now are open again after it, initial-window or not.
+                Updater.relaunch(app.path, inBackground: quietly,
+                                 withWindows: (NSApp.delegate as? AppDelegate)?.windowControllers.isEmpty == false)
                 NSApp.terminate(nil)
                 // Still here: the quit was cancelled (unsaved text, running
                 // programs). The new version is on disk and opens once Libertty

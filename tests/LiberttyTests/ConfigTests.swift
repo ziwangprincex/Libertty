@@ -50,6 +50,53 @@ struct ConfigTests {
         #expect(!c.keybindTable.global.contains { $0.action == .newWindow })
     }
 
+    /// initial-window: on by default (Ghostty's); off, a launch opens no
+    /// window — unless one was asked for, or an update restarted a Libertty
+    /// that had windows open.
+    @Test func initialWindowReads() {
+        var c = Config()
+        #expect(c.initialWindow)
+        #expect(c.set("initial-window", "false") == nil && !c.initialWindow)
+        #expect(c.set("initial-window", "sometimes") != nil)
+        #expect(c.set("initial-window", "") == nil && c.initialWindow)
+        let plain = ["Libertty"]
+        #expect(AppDelegate.holdsWindowsBack(initialWindow: false, oneShot: false, asked: false, arguments: plain))
+        #expect(!AppDelegate.holdsWindowsBack(initialWindow: true, oneShot: false, asked: false, arguments: plain))
+        // A folder dropped on the icon, +new-window, +open: that window, at once.
+        #expect(!AppDelegate.holdsWindowsBack(initialWindow: false, oneShot: false, asked: true, arguments: plain))
+        // `-e COMMAND`: a one-off run is all window.
+        #expect(!AppDelegate.holdsWindowsBack(initialWindow: false, oneShot: true, asked: false, arguments: plain))
+        // An update's restart puts back what was open, not what a launch would.
+        #expect(!AppDelegate.holdsWindowsBack(initialWindow: false, oneShot: false, asked: false,
+                                              arguments: plain + [Updater.relaunchedWithWindows]))
+        #expect(AppDelegate.holdsWindowsBack(initialWindow: false, oneShot: false, asked: false,
+                                             arguments: plain + [Updater.relaunchedInBackground]))
+    }
+
+    /// macos-hidden: never (default) or always, Ghostty's words; always puts
+    /// the icon in the menu bar whatever menu-bar-icon says, the way back.
+    @Test func macosHiddenShowsTheMenuBarIcon() {
+        var c = Config()
+        #expect(c.macosHidden == .never && !c.showsMenuBarIcon)
+        #expect(c.set("macos-hidden", "always") == nil && c.macosHidden == .always)
+        #expect(c.showsMenuBarIcon)
+        #expect(c.set("menu-bar-icon", "false") == nil && c.showsMenuBarIcon)
+        #expect(c.set("macos-hidden", "never") == nil && !c.showsMenuBarIcon)
+        #expect(c.set("menu-bar-icon", "true") == nil && c.showsMenuBarIcon)
+        #expect(c.set("macos-hidden", "sometimes") != nil)
+        #expect(c.set("macos-hidden", "") == nil && c.macosHidden == .never)
+    }
+
+    /// app-links: ask (default), allow or deny.
+    @Test func appLinksReads() {
+        var c = Config()
+        #expect(c.appLinks == .ask)
+        #expect(c.set("app-links", "allow") == nil && c.appLinks == .allow)
+        #expect(c.set("app-links", "deny") == nil && c.appLinks == .deny)
+        #expect(c.set("app-links", "always") != nil && c.appLinks == .deny)
+        #expect(c.set("app-links", "") == nil && c.appLinks == .ask)
+    }
+
     @Test(arguments: [("font-size", "abc"), ("cursor-style", "triangle"), ("minimum-contrast", "x"),
                       ("adjust-cell-height", "tall"), ("accent-color", "blurple"), ("pane-style", "roomy"),
                       ("web-access", "everywhere"), ("theme", "No Such Theme At All"),

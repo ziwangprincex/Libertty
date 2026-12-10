@@ -749,6 +749,33 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate, Term
         return popover
     }()
     var inboxObserver: AnyObject?
+    /// `toolbar = hover` or `hidden`: the top row, shown over the panes when
+    /// asked (`revealToolbar`); the strip along the top edge that asks.
+    lazy var toolbarOverlay: ToolbarOverlay = {
+        let overlay = ToolbarOverlay()
+        overlay.isHidden = true
+        overlay.onPointer = { [weak self] inside in self?.toolbarPointer(inside: inside) }
+        return overlay
+    }()
+    lazy var toolbarEdge: ToolbarEdge = {
+        let edge = ToolbarEdge()
+        edge.isHidden = true
+        edge.onEnter = { [weak self] in self?.revealToolbar() }
+        return edge
+    }()
+    /// The toolbar shows over the panes now (concealed, and asked for).
+    var toolbarRevealed = false
+    /// Takes it away again, once the pointer has left it a moment.
+    var toolbarConcealWork: DispatchWorkItem?
+    /// Notification cards in this window (`notification-style = window`).
+    lazy var notificationCards: NotificationCardStack = {
+        let stack = NotificationCardStack()
+        // To the pane, in whichever window has it (as a banner's click goes).
+        stack.onOpen = { [weak self] pane in
+            if let app = NSApp.delegate as? AppDelegate { _ = app.reveal(paneID: pane) } else { _ = self?.reveal(paneID: pane) }
+        }
+        return stack
+    }()
     /// The sidebar's groups folded away (`sidebar-group`), by id; kept with the window's layout.
     var collapsedGroups: Set<String> = []
     /// Told when a grouped sidebar's groups changed by themselves (`SidebarGroups.changed`).

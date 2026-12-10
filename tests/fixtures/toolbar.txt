@@ -1,0 +1,59 @@
+# The window's top row (`toolbar`; tests/run.sh gives this run a config of
+# its own, which set_setting writes): always there, hidden, or shown while
+# the pointer is at the window's top edge. Hidden, the panes and the
+# sidebar take its room; shown again, it's over the panes, which stay put.
+#
+# Always (the default): the traffic lights, and the sidebar's rows under them.
+wait:0.8
+expect-looks:toolbar=shown,traffic-lights=shown,toolbar-over=no,sidebar-top=75,panes-top=8
+# Hidden: no traffic lights, the sidebar's rows go up to the top.
+action:set_setting:toolbar=hidden
+wait:1.0
+expect-looks:toolbar=hidden,traffic-lights=hidden,toolbar-over=no,sidebar-top=35,panes-top=8
+# The top edge doesn't show it (hover does)…
+toolbar-pointer:edge
+expect-looks:toolbar=hidden
+# …reveal_toolbar does, over the panes, which don't move; once the pointer
+# has gone, so does it.
+action:reveal_toolbar
+expect-looks:toolbar=shown,toolbar-over=yes,traffic-lights=shown,panes-top=8,sidebar-top=35
+shot:toolbar-revealed.png
+toolbar-pointer:leave
+expect-looks:toolbar=hidden,toolbar-over=no,traffic-lights=hidden
+# On hover: hidden till the pointer reaches the top edge.
+action:set_setting:toolbar=hover
+wait:1.0
+expect-looks:toolbar=hidden,traffic-lights=hidden,sidebar-top=35
+toolbar-pointer:edge
+expect-looks:toolbar=shown,toolbar-over=yes,traffic-lights=shown,panes-top=8
+toolbar-pointer:leave
+expect-looks:toolbar=hidden,toolbar-over=no
+# The sidebar away: the window's buttons aren't over the panes' top row
+# either; they come back with the rest of the row.
+action:toggle_sidebar
+wait:0.8
+expect-looks:toolbar=hidden,traffic-lights=hidden,panes-top=8
+toolbar-pointer:edge
+expect-looks:toolbar=shown,toolbar-over=yes,traffic-lights=shown,panes-top=8
+shot:toolbar-no-sidebar.png
+toolbar-pointer:leave
+expect-looks:toolbar=hidden
+action:toggle_sidebar
+wait:0.8
+# The keyboard stayed with the terminal throughout.
+type:echo TOOLBAR-OK
+key:enter
+wait:0.6
+expect:TOOLBAR-OK
+# Tabs along the top: their band goes with the row, and comes back over the panes.
+action:set_setting:tab-bar=top
+wait:1.0
+expect-looks:toolbar=hidden,panes-top=8
+toolbar-pointer:edge
+expect-looks:toolbar=shown,toolbar-over=yes,panes-top=8
+toolbar-pointer:leave
+expect-looks:toolbar=hidden
+# Always again: the band in the layout, the panes under it.
+action:set_setting:toolbar=always
+wait:1.0
+expect-looks:toolbar=shown,toolbar-over=no,traffic-lights=shown,panes-top=46

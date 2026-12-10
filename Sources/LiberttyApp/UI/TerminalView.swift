@@ -185,10 +185,13 @@ final class TerminalView: NSView, NSTextInputClient, NSMenuItemValidation, Pendi
         session.apply(config)
         let theme = config.resolvedTheme
         renderer.take(config)
+        // window-colorspace: the drawable's values are in this space; the
+        // dimming over it takes the background in the same.
+        if metalLayer.colorspace?.name != renderer.colorSpace.name { metalLayer.colorspace = renderer.colorSpace }
         metalLayer.isOpaque = config.paneOpacity >= 1
         padding = config.padding
         unfocusedOpacity = config.inactivePaneFade ? config.unfocusedSplitOpacity : 1
-        dimLayer.backgroundColor = theme.background.nsColor.cgColor
+        dimLayer.backgroundColor = config.terminalColor(theme.background).cgColor
         if isDimmed { dimLayer.opacity = Float(1 - unfocusedOpacity) }
         copyOnSelect = config.copyOnSelect
         optionAsAlt = config.optionAsAlt
@@ -427,11 +430,17 @@ final class TerminalView: NSView, NSTextInputClient, NSMenuItemValidation, Pendi
         split.setNeedsTaskbarPlacement()
     }
 
-    /// Blink only while the cursor wants to (its modes) and has focus.
+    /// Blink only while the cursor wants to (its modes) and has focus, each
+    /// half of it `cursor-blink-interval` long.
     private func updateBlinkTimer() {
         let wanted = renderer.cursorBlinks && isFocused
+        if wanted, let timer = blinkTimer, timer.timeInterval != renderer.blinkInterval {
+            // The interval changed: a timer at the new one.
+            timer.invalidate()
+            blinkTimer = nil
+        }
         if wanted, blinkTimer == nil {
-            let timer = Timer(timeInterval: 0.6, repeats: true) { [weak self] _ in
+            let timer = Timer(timeInterval: renderer.blinkInterval, repeats: true) { [weak self] _ in
                 guard let self else { return }
                 self.renderer.blinkOn.toggle()
                 self.setNeedsRender(force: true)
@@ -449,7 +458,7 @@ final class TerminalView: NSView, NSTextInputClient, NSMenuItemValidation, Pendi
     private func restartBlink() {
         guard blinkTimer != nil else { return }
         renderer.blinkOn = true
-        blinkTimer?.fireDate = Date().addingTimeInterval(0.6)
+        blinkTimer?.fireDate = Date().addingTimeInterval(renderer.blinkInterval)
     }
 
     private var isFocused: Bool { window?.isKeyWindow == true && window?.firstResponder === self }
@@ -1492,10 +1501,20 @@ final class TerminalView: NSView, NSTextInputClient, NSMenuItemValidation, Pendi
 
     /// The background its theme gives it, "#rrggbb" (`--ui-probe`).
     var backgroundHex: String {
-        guard let color = dimLayer.backgroundColor.flatMap(NSColor.init(cgColor:))?.usingColorSpace(.sRGB) else { return "none" }
-        return String(format: "#%02x%02x%02x", Int((color.redComponent * 255).rounded()),
-                      Int((color.greenComponent * 255).rounded()), Int((color.blueComponent * 255).rounded()))
+        // Its values in the space it's in (sRGB, or Display P3 with window-colorspace).
+        guard let cg = dimLayer.backgroundColor, cg.colorSpace?.model == .rgb,
+              let c = cg.components, c.count >= 3 else { return "none" }
+        return String(format: "#%02x%02x%02x", Int((c[0] * 255).rounded()), Int((c[1] * 255).rounded()), Int((c[2] * 255).rounded()))
     }
+
+    /// The color space its drawable and dimming are in (`window-colorspace`), by name.
+    var colorSpaceName: String {
+        [metalLayer.colorspace?.name, dimLayer.backgroundColor?.colorSpace?.name]
+            .map { ($0 as String?) ?? "none" }.joined(separator: " ")
+    }
+
+    /// For a view mirroring it (picture in picture, a floating pane): the same space.
+    var drawableColorSpace: CGColorSpace? { metalLayer.colorspace }
 
     func adjustFontSize(by delta: Double) {
         fontSize = min(72, max(6, fontSize + CGFloat(delta)))
@@ -1542,8 +1561,14 @@ final class TerminalView: NSView, NSTextInputClient, NSMenuItemValidation, Pendi
         board.clearContents()
         board.setString(text, forType: .string)
         if let html = session.selectedHTML() { board.setString(html, forType: .html) }
+        shineCopied()
         // Copy mode: ⌘C copies as y does, and leaves.
         if copyMode != nil { endCopyMode(copied: text, written: true) }
+    }
+
+    /// `copy-shine`: a light sweeps what was just copied, as it was drawn.
+    func shineCopied() {
+        if renderer.shineSelection() { setNeedsRender(force: true) }
     }
 
     override func selectAll(_ sender: Any?) {
@@ -2242,8 +2267,9 @@ final class TerminalView: NSView, NSTextInputClient, NSMenuItemValidation, Pendi
     }
 
     /// Web and mail links go to their apps; text files open in Libertty; a
-    /// program's link with any other scheme, or to a file that would run
-    /// (an app, an installer, an executable), asks first.
+    /// program's link with any other scheme asks first (or doesn't, or never
+    /// opens: `app-links`), and one to a file that would run (an app, an
+    /// installer, an executable) always asks.
     func open(_ link: TerminalLink) {
         hoveredLink = nil
         renderer.linkSpans = []
@@ -2260,7 +2286,7 @@ final class TerminalView: NSView, NSTextInputClient, NSMenuItemValidation, Pendi
                 return onOpenDocument(url, link.line, NSApp.currentEvent?.modifierFlags.contains(.option) == true)
             }
             if !Self.wouldRun(url) {
-                NSWorkspace.shared.open(url)
+                Self.openOutside(url)
                 return
             }
         }
@@ -2275,8 +2301,17 @@ final class TerminalView: NSView, NSTextInputClient, NSMenuItemValidation, Pendi
             return onOpenDocument(url, nil, true)
         }
         if ["http", "https", "mailto", "ftp"].contains(scheme) {
-            NSWorkspace.shared.open(url)
+            Self.openOutside(url)
             return
+        }
+        // A link to another app (vscode:, slack:): as `app-links` says. A
+        // file that would run asks whatever it says.
+        if scheme != "file" {
+            switch ConfigStore.shared.config.appLinks {
+            case .allow: Self.openOutside(url); return
+            case .deny: NSSound.beep(); return
+            case .ask: break
+            }
         }
         guard let window else { return }
         let alert = NSAlert()
@@ -2286,9 +2321,18 @@ final class TerminalView: NSView, NSTextInputClient, NSMenuItemValidation, Pendi
         alert.addButton(withTitle: "Open")
         alert.addButton(withTitle: "Cancel")
         alert.beginSheetModal(for: window) { response in
-            if response == .alertFirstButtonReturn { NSWorkspace.shared.open(url) }
+            if response == .alertFirstButtonReturn { Self.openOutside(url) }
         }
     }
+
+    /// A link that leaves Libertty goes to its app — except in a probe,
+    /// which notes it (`openedOutside`) rather than start a browser or
+    /// another app on the machine running the tests.
+    static func openOutside(_ url: URL) {
+        if Probe.running { return openedOutside.append(url.absoluteString) }
+        NSWorkspace.shared.open(url)
+    }
+    nonisolated(unsafe) static var openedOutside: [String] = []
 
     /// A dev server's link in a host's pane (`http://localhost:5173/`): ask
     /// that host's ssh connection to carry the port, then open the page at

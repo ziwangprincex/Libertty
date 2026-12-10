@@ -329,6 +329,10 @@ final class SidebarViewController: NSViewController {
         tabsTable.draggingDestinationFeedbackStyle = .gap
         tabsScroll.documentView = tabsTable
         tabsScroll.drawsBackground = false
+        // Its rows start where it does: with the window's top row out of the
+        // layout (`toolbar = hidden`) it reaches under the title bar, and
+        // AppKit would push them down past it.
+        tabsScroll.automaticallyAdjustsContentInsets = false
         tabsScroll.hasVerticalScroller = true
         tabsScroll.autohidesScrollers = true
 
@@ -405,7 +409,7 @@ final class SidebarViewController: NSViewController {
             chromeRow.topAnchor.constraint(equalTo: view.topAnchor),
             chromeRow.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             chromeRow.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            chromeRow.heightAnchor.constraint(equalToConstant: WindowChrome.bandHeight),
+            chromeRowHeight,
             // Rex's session header: 25 high under the top row, then the rows.
             tabsRow.topAnchor.constraint(equalTo: chromeRow.bottomAnchor, constant: 3),
             tabsRow.heightAnchor.constraint(equalToConstant: 25),
@@ -473,6 +477,9 @@ final class SidebarViewController: NSViewController {
 
     private weak var filesRowView: NSView?
     private let chromeRow = NSView()
+    /// The top row's height: the traffic lights' band, or a sliver while the
+    /// window's toolbar is out of the layout (`toolbar = hover | hidden`).
+    private lazy var chromeRowHeight = chromeRow.heightAnchor.constraint(equalToConstant: WindowChrome.bandHeight)
     private let foot = NSStackView()
     private var chromeViews: (leading: NSView?, trailing: NSView?) = (nil, nil)
     private var chromeMid: CGFloat = 23
@@ -480,8 +487,11 @@ final class SidebarViewController: NSViewController {
 
     /// The window's buttons on the traffic lights' line (from the top);
     /// nil takes them out. `clearance`: where the leading ones start.
-    func setChrome(leading: NSView?, trailing: NSView?, mid: CGFloat, clearance: CGFloat) {
+    func setChrome(leading: NSView?, trailing: NSView?, mid: CGFloat, clearance: CGFloat,
+                   rowHeight: CGFloat? = nil) {
         _ = view
+        let rowHeight = rowHeight ?? WindowChrome.bandHeight
+        if chromeRowHeight.constant != rowHeight { chromeRowHeight.constant = rowHeight }
         for old in [chromeViews.leading, chromeViews.trailing] {
             if let old, old !== leading, old !== trailing, old.superview === chromeRow { old.removeFromSuperview() }
         }
@@ -650,6 +660,17 @@ final class SidebarViewController: NSViewController {
                 tabsScroll.verticalScroller.map { !$0.isHidden } ?? false, list)
     }
 
+    /// The first tab row as drawn (`--ui-probe`): its name's text size, the
+    /// row's height, and how far its top is from the window's.
+    var firstTabRowLooks: (font: CGFloat, height: CGFloat, top: CGFloat)? {
+        view.window?.contentView?.layoutSubtreeIfNeeded()
+        guard let r = rows.indices.first(where: { tab(atTableRow: $0) != nil }),
+              let cell = tabsTable.view(atColumn: 0, row: r, makeIfNecessary: true) as? TabCell,
+              let window = view.window, let content = window.contentView else { return nil }
+        let rect = tabsTable.convert(tabsTable.rect(ofRow: r), to: nil)
+        return (cell.nameFontSize, rect.height, content.bounds.height - rect.maxY)
+    }
+
     /// Where the row showing `text` is, in the window (`--ui-probe` clicks
     /// it): a header's title, a session's title or folder, a tab's name.
     func windowRect(ofRowShowing text: String) -> NSRect? {
@@ -738,11 +759,28 @@ final class SidebarViewController: NSViewController {
     private func height(of row: SidebarRow) -> CGFloat {
         switch row {
         case .tab, .elsewhere: return rowHeight
-        case .header: return Self.headerHeight
+        case .header: return SidebarText.scaled(Self.headerHeight)
         }
     }
 
     private static let headerHeight: CGFloat = 26
+
+    /// The text size the rows were made at (`sidebar-font-size`).
+    private var textSize = SidebarText.defaultSize
+
+    /// `sidebar-font-size`: the rows' names, second lines and headers, and
+    /// the rows' heights with them.
+    func show(textSize size: Double) {
+        let size = CGFloat(size)
+        SidebarText.size = size
+        guard size != textSize else { return }
+        textSize = size
+        tabsTable.rowHeight = rowHeight
+        tabsTable.reloadData()
+        tabsTable.noteHeightOfRows(withIndexesChanged: IndexSet(rows.indices))
+        fitTabsHeight()
+        placeSelectionCard()
+    }
 
     func show(activity: TabActivity) {
         guard activity != self.activity else { return }
@@ -799,7 +837,9 @@ final class SidebarViewController: NSViewController {
 
     /// `sidebar-rows`: two lines a row (comfortable), or one (compact).
     private var twoLineRows = true
-    private var rowHeight: CGFloat { twoLineRows ? Layout.twoLineRowHeight : Layout.rowHeight }
+    private var rowHeight: CGFloat {
+        SidebarText.scaled(twoLineRows ? Layout.twoLineRowHeight : Layout.rowHeight)
+    }
 
     func show(twoLineRows on: Bool) {
         guard on != twoLineRows || TabCell.twoLines != on else { return }
@@ -1684,6 +1724,13 @@ private final class TabCell: NSTableCellView, NSTextFieldDelegate {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
+    /// The size its name is drawn at (`--ui-probe`).
+    var nameFontSize: CGFloat {
+        let text = title.attributedStringValue
+        guard text.length > 0 else { return 0 }
+        return (text.attribute(.font, at: 0, effectiveRange: nil) as? NSFont)?.pointSize ?? 0
+    }
+
     /// The selected row's name is the bright one; the others' are muted (Tern's).
     var isSelectedRow = false {
         didSet { if isSelectedRow != oldValue { showTitle() } }
@@ -1695,12 +1742,12 @@ private final class TabCell: NSTableCellView, NSTextFieldDelegate {
     private func showTitle() {
         guard let shown else { return }
         let text = NSMutableAttributedString(string: shown.name, attributes: [
-            .font: Typeface.row, .foregroundColor: isSelectedRow ? NSColor.labelColor : NSColor.secondaryLabelColor,
+            .font: SidebarText.row, .foregroundColor: isSelectedRow ? NSColor.labelColor : NSColor.secondaryLabelColor,
             .paragraphStyle: shown.paragraph,
         ])
         if !shown.detail.isEmpty {
             text.append(NSAttributedString(string: "  " + shown.detail, attributes: [
-                .font: Typeface.secondary, .foregroundColor: Ink.secondary, .paragraphStyle: shown.paragraph,
+                .font: SidebarText.secondary, .foregroundColor: Ink.secondary, .paragraphStyle: shown.paragraph,
             ]))
         }
         title.attributedStringValue = text
@@ -1739,11 +1786,13 @@ private final class TabCell: NSTableCellView, NSTextFieldDelegate {
         paneCount.isHidden = tab.paneCount < 2
         paneCount.title = tab.zoomed ? "\(tab.paneCount) zoomed" : String(tab.paneCount)
         paneCount.setAccessibleLabel(panesText)
-        // The second line.
+        // The second line. (In the sidebar's text size, as the name is.)
+        subtitle.font = SidebarText.secondary
+        paneCount.font = SidebarText.secondary
         subtitle.stringValue = tab.subtitle
         subtitle.isHidden = !Self.twoLines || tab.subtitle.isEmpty
-        titleCenter.constant = subtitle.isHidden ? 0 : -8
-        countCenter.constant = subtitle.isHidden ? 0 : -8
+        titleCenter.constant = subtitle.isHidden ? 0 : -SidebarText.scaled(8)
+        countCenter.constant = subtitle.isHidden ? 0 : -SidebarText.scaled(8)
         // ⌘1–⌘8 select those tabs and ⌘9 the last one, whatever its number.
         shortcut.stringValue = index < 8 ? "⌘\(index + 1)" : index == count - 1 ? "⌘9" : ""
         newsView.isHidden = !tab.showsNews
@@ -1823,7 +1872,7 @@ private final class TabCell: NSTableCellView, NSTextFieldDelegate {
         endEditing(keep: true, refocus: false)
         let field = NSTextField(string: current)
         field.placeholderString = placeholder
-        field.font = Typeface.ui(13)
+        field.font = Typeface.ui(SidebarText.scaled(13, whole: false))
         field.focusRingType = .none
         field.bezelStyle = .roundedBezel
         field.delegate = self
@@ -2027,6 +2076,7 @@ private final class GroupHeaderCell: NSTableCellView {
     }
 
     func configure(_ group: SidebarGroup, byHost: Bool, folded: Bool, canAdd: Bool) {
+        name.font = SidebarText.groupHeader
         name.stringValue = group.title
         name.toolTip = group.project.map { group.host == nil ? ($0 as NSString).abbreviatingWithTildeInPath : $0 } ?? group.host
         count.stringValue = String(group.tabs.count)
@@ -2096,18 +2146,19 @@ private final class ElsewhereCell: NSTableCellView {
         let paragraph = NSMutableParagraphStyle()
         paragraph.lineBreakMode = .byTruncatingTail
         let text = NSMutableAttributedString(string: session.title, attributes: [
-            .font: Typeface.row, .foregroundColor: Ink.secondary, .paragraphStyle: paragraph,
+            .font: SidebarText.row, .foregroundColor: Ink.secondary, .paragraphStyle: paragraph,
         ])
         let detail = twoLines ? session.detail : [session.detail, state].filter { !$0.isEmpty }.joined(separator: " · ")
         if !detail.isEmpty {
             text.append(NSAttributedString(string: "  " + detail, attributes: [
-                .font: Typeface.secondary, .foregroundColor: Ink.secondary, .paragraphStyle: paragraph,
+                .font: SidebarText.secondary, .foregroundColor: Ink.secondary, .paragraphStyle: paragraph,
             ]))
         }
         title.attributedStringValue = text
+        subtitle.font = SidebarText.secondary
         subtitle.stringValue = state
         subtitle.isHidden = !twoLines
-        titleCenter.constant = twoLines ? -8 : 0
+        titleCenter.constant = twoLines ? -SidebarText.scaled(8) : 0
         toolTip = L10n.t("Show in a Tab")
         setAccessibilityElement(true)
         setAccessibilityRole(.button)
@@ -2321,6 +2372,8 @@ final class FileTreeView: NSScrollView, NSOutlineViewDataSource, NSOutlineViewDe
         outline.menu = menu
         documentView = outline
         drawsBackground = false
+        // (As the tabs' list: its rows start at its top, under the title bar too.)
+        automaticallyAdjustsContentInsets = false
         hasVerticalScroller = true
         autohidesScrollers = true
     }

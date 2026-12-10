@@ -1,0 +1,10 @@
+# window-colorspace = display-p3: the pane's drawable is in Display P3 and
+# so is the dimming over it, the theme's background the same values as
+# ever (#1c1c1e read as P3; the theme pinned dark, the Mac may be light); set back to srgb, both are sRGB again.
+expect-colorspace:display-p3
+expect-background:#1c1c1e
+action:set_setting:window-colorspace=srgb
+expect-colorspace:srgb
+expect-background:#1c1c1e
+action:set_setting:window-colorspace=display-p3
+expect-colorspace:display-p3

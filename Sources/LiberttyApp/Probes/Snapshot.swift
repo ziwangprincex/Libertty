@@ -67,6 +67,26 @@ enum Snapshot {
         offsetPercent = value("--offset", 0)
         // `--select-all`: everything selected, as ⌘A does, when it's drawn.
         selectAll = flags.contains("--select-all")
+        // `--select COL,ROW-COL,ROW`: from one viewport cell to another, both
+        // included (`--select-block`: the block between them).
+        func cells(_ name: String) -> ((Int, Int), (Int, Int))? {
+            guard let i = flags.firstIndex(of: name), i + 1 < flags.count else { return nil }
+            let ends = flags[i + 1].split(separator: "-").map { $0.split(separator: ",").compactMap { Int($0) } }
+            guard ends.count == 2, ends.allSatisfy({ $0.count == 2 }) else { refuse("\(name) \(flags[i + 1]): expected COL,ROW-COL,ROW") }
+            return ((ends[0][0], ends[0][1]), (ends[1][0], ends[1][1]))
+        }
+        if let range = cells("--select") { selection = (range.0, range.1, false) }
+        if let range = cells("--select-block") { selection = (range.0, range.1, true) }
+        // `--effect-from COL,ROW --effect-at MS`: the cursor jumped here from
+        // that cell, MS milliseconds ago (its trail, as drawn then);
+        // `--shine-at MS`: the selection was copied MS milliseconds ago.
+        if let i = flags.firstIndex(of: "--effect-from"), i + 1 < flags.count {
+            let n = flags[i + 1].split(separator: ",").compactMap { Int($0) }
+            guard n.count == 2 else { refuse("--effect-from \(flags[i + 1]): expected COL,ROW") }
+            effectFrom = (n[0], n[1])
+        }
+        effectAt = Double(value("--effect-at", 0)) / 1000
+        if flags.contains("--shine-at") { shineAt = Double(value("--shine-at", 0)) / 1000 }
 
         do {
             try render(command: shell ? nil : command, config: config, cols: cols, rows: rows, fontSize: fontSize,
@@ -84,6 +104,10 @@ enum Snapshot {
     nonisolated(unsafe) private static var scrollUp = 0
     nonisolated(unsafe) private static var offsetPercent = 0
     nonisolated(unsafe) private static var selectAll = false
+    nonisolated(unsafe) private static var selection: ((Int, Int), (Int, Int), Bool)?
+    nonisolated(unsafe) private static var effectFrom: (Int, Int)?
+    nonisolated(unsafe) private static var effectAt: Double = 0
+    nonisolated(unsafe) private static var shineAt: Double?
 
     private final class ExitWaiter: TerminalSessionDelegate {
         var exited = false
@@ -112,6 +136,16 @@ enum Snapshot {
         renderer.backgroundOpacity = config.backgroundOpacity
         renderer.paddingColor = config.windowPaddingColor
         renderer.minimumContrast = config.minimumContrast
+        renderer.forceThemePalette = config.forceThemePalette
+        renderer.colorSpace = config.windowColorspace.cgColorSpace
+        renderer.cursorTrail = config.cursorTrail
+        renderer.trailStyle = config.cursorTrailStyle
+        renderer.forcedCursorStyle = config.cursorStyleForce ? TerminalRenderer.cursorStyle(config.cursorStyle) : nil
+        renderer.roundSelection = config.selectionRoundCorners
+        renderer.copyShine = config.copyShine
+        // Effects are drawn at a moment of the snapshot's choosing.
+        var now: CFTimeInterval = 1000
+        renderer.clock = { now }
         if benchFrames > 0 {
             FileHandle.standardError.write(String(format: "renderer init: %.1f ms\n",
                 Double(clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - initStart) / 1e6).data(using: .utf8)!)
@@ -154,6 +188,7 @@ enum Snapshot {
         renderer.origin = SIMD2(Float(p.left * scale), Float(p.top * scale))
         if scrollUp > 0 { session.scroll(rows: -scrollUp) }
         if selectAll { session.selectAll() }
+        if let (a, b, block) = selection { session.select(from: a, to: b, rectangle: block) }
         renderer.pixelOffset = Float(fonts.cellHeight * offsetPercent) / 100
         let width = Int((CGFloat(cols * fonts.cellWidth) + (p.left + p.right) * scale).rounded(.up))
         let height = Int((CGFloat(rows * fonts.cellHeight) + (p.top + p.bottom) * scale).rounded(.up))
@@ -164,6 +199,19 @@ enum Snapshot {
         desc.storageMode = .shared
         guard let texture = device.makeTexture(descriptor: desc) else { throw TerminalError.libghostty("texture") }
         renderer.renderOffscreen(session, into: texture)
+        if let (col, row) = effectFrom {
+            // The cursor was there last frame: this one starts its trail…
+            renderer.pretendCursorWas(column: col, row: row)
+            renderer.renderOffscreen(session, into: texture)
+            // …and this, the one drawn, is so far into it.
+            now += effectAt
+            renderer.renderOffscreen(session, into: texture)
+        }
+        if let shineAt {
+            renderer.shineSelection()
+            now += shineAt
+            renderer.renderOffscreen(session, into: texture)
+        }
 
         if benchFrames > 0 {
             // Forced full redraws (what a resize or split drag costs per frame), CPU + GPU.
@@ -185,9 +233,10 @@ enum Snapshot {
             let i = (y * width + x) * 4  // BGRA
             print(String(format: "pixel %d,%d #%02x%02x%02x", x, y, pixels[i + 2], pixels[i + 1], pixels[i]))
         }
+        // Tagged with the space the values are in (window-colorspace).
         let image: CGImage? = pixels.withUnsafeMutableBytes { raw in
             CGContext(data: raw.baseAddress, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
-                      space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                      space: renderer.colorSpace,
                       bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)?
                 .makeImage()
         }

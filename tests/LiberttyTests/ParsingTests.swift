@@ -56,6 +56,55 @@ struct ParsingTests {
         }
     }
 
+    /// `move_tab`: an offset (negative: back), not a place, and never
+    /// zero (that would move nothing).
+    @Test func moveTabTakesAnOffset() {
+        #expect(Action("move_tab:1") == .moveTab(1))
+        #expect(Action("move_tab:-2") == .moveTab(-2))
+        #expect(Action(" move_tab: 3 ") == .moveTab(3))
+        #expect(Action("move_tab") == nil)
+        #expect(Action("move_tab:0") == nil)
+        #expect(Action("move_tab:next") == nil)
+        for n in [-3, -1, 1, 4] {
+            #expect(Action("move_tab:\(n)")?.configString == "move_tab:\(n)")
+        }
+    }
+
+    /// `move_tab_to_workspace`: the next or the previous one, or N (from 1).
+    @Test func moveTabToWorkspaceTakesWhere() {
+        #expect(Action("move_tab_to_workspace:next") == .moveTabToWorkspace(.next))
+        #expect(Action("move_tab_to_workspace:previous") == .moveTabToWorkspace(.previous))
+        #expect(Action("move_tab_to_workspace:2") == .moveTabToWorkspace(.number(2)))
+        #expect(Action("move_tab_to_workspace") == nil)
+        #expect(Action("move_tab_to_workspace:0") == nil)
+        #expect(Action("move_tab_to_workspace:-1") == nil)
+        #expect(Action("move_tab_to_workspace:first") == nil)
+        for (text, want) in [("next", "next"), ("previous", "previous"), ("3", "3")] {
+            #expect(Action("move_tab_to_workspace:\(text)")?.configString == "move_tab_to_workspace:\(want)")
+        }
+    }
+
+    /// The plain names in the catalog and in Keybinds: a key can say each.
+    @Test func closeOthersAndCopyParse() {
+        #expect(Action("close_other_tabs") == .closeOtherTabs)
+        #expect(Action("close_other_panes") == .closeOtherPanes)
+        #expect(Action("copy_pane_id") == .copyPaneID)
+        #expect(Action("copy_debug_info") == .copyDebugInfo)
+        #expect(Action.closeOtherTabs.configString == "close_other_tabs")
+        #expect(Action.closeOtherPanes.configString == "close_other_panes")
+        #expect(Action.copyPaneID.configString == "copy_pane_id")
+        #expect(Action.copyDebugInfo.configString == "copy_debug_info")
+    }
+
+    /// Moving a tab along its list goes round either end, whatever the offset.
+    @Test func tabMovesWrap() {
+        #expect(TerminalWindowController.wrapped(3, count: 3) == 0)
+        #expect(TerminalWindowController.wrapped(-1, count: 3) == 2)
+        #expect(TerminalWindowController.wrapped(-4, count: 3) == 2)
+        #expect(TerminalWindowController.wrapped(7, count: 3) == 1)
+        #expect(TerminalWindowController.wrapped(0, count: 1) == 0)
+    }
+
     @Test func programBadges() {
         #expect(ProgramBadge.forProcess("claude").name == "Claude Code")
         #expect(ProgramBadge.forProcess("-zsh").symbol == "terminal")

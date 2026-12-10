@@ -1,0 +1,19 @@
+# Copy Pane ID and Copy Debug Info (Rex's), with the pane's shell in the
+# probe's own liberttyd (--persist). The pane's ID is what $LIBERTTY_SESSION
+# says in it; the debug info says the version, the Mac, the windows,
+# liberttyd's state and the settings changed (this run's config sets a few:
+# a path among them, which shows only as set).
+action:copy_pane_id
+wait:0.3
+expect-clipboard-matches:[0-9a-f]{8}
+# Debug info: asked of liberttyd off the main thread, then copied.
+action:copy_debug_info
+wait:2.0
+expect-clipboard-has:Libertty
+expect-clipboard-has:Interface: en · 1 window, 1 tab, 1 pane
+expect-clipboard-has:liberttyd: build
+expect-clipboard-has:· 1 session (
+expect-clipboard-has:Settings changed from the defaults:
+expect-clipboard-has:  font-size = 15
+expect-clipboard-has:  working-directory = (set)
+expect-clipboard-has:  keybind: 1 line

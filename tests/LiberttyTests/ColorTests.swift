@@ -1,3 +1,4 @@
+import AppKit
 import Testing
 @testable import LiberttyApp
 
@@ -67,6 +68,40 @@ struct ColorTests {
         t.name = "Probe"
         let back = Theme.parse(name: "Probe", text: ThemeEditor.text(of: t))
         #expect(back == t)
+    }
+
+    /// `force-theme-palette`: a color goes to the theme color nearest it as
+    /// the eye judges (OKLab), not the nearest by its numbers.
+    @Test func nearestThemeColor() {
+        let theme = Theme.named(Theme.defaultName)
+        let choices = theme.ansi + [theme.foreground]
+        // Each of the theme's own colors is itself.
+        for c in choices { #expect(TerminalRenderer.nearest(to: c, among: choices) == c) }
+        // Pure red is the theme's red or bright red; a near-white its text or white.
+        let red = TerminalRenderer.nearest(to: RGB(255, 0, 0), among: choices)
+        #expect(red == theme.ansi[1] || red == theme.ansi[9])
+        let light = TerminalRenderer.nearest(to: RGB(0xf0, 0xf0, 0xf0), among: choices)
+        #expect(light == theme.foreground || light == theme.ansi[7] || light == theme.ansi[15])
+        // Perceptual: a dark blue that's nearer black in RGB numbers is still blue to the eye.
+        let pair = [RGB(0, 0, 0), RGB(0, 0, 255)]
+        #expect(TerminalRenderer.nearest(to: RGB(0, 0, 110), among: pair) == RGB(0, 0, 255))
+        #expect(TerminalRenderer.nearest(to: RGB(1, 2, 3), among: []) == nil)
+    }
+
+    @Test func forceThemePaletteAndColorspaceKeys() {
+        var c = Config()
+        #expect(!c.forceThemePalette && c.windowColorspace == .srgb)
+        #expect(c.set("force-theme-palette", "true") == nil && c.forceThemePalette)
+        #expect(c.set("force-theme-palette", "maybe") != nil)
+        #expect(c.set("window-colorspace", "Display-P3") == nil && c.windowColorspace == .displayP3)
+        #expect(c.values(of: "window-colorspace") == ["display-p3"])
+        #expect(c.windowColorspace.cgColorSpace.name == CGColorSpace.displayP3)
+        #expect(c.set("window-colorspace", "adobe-rgb") != nil)
+        // AppKit draws the theme's background beside a pane in the same space.
+        let bg = RGB(0x1c, 0x1c, 0x1e)
+        #expect(c.terminalColor(bg).colorSpace == .displayP3)
+        #expect(c.set("window-colorspace", "") == nil && c.windowColorspace == .srgb)
+        #expect(c.terminalColor(bg).colorSpace == .sRGB)
     }
 }
 

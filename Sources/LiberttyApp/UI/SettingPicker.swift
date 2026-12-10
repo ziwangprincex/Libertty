@@ -146,6 +146,25 @@ struct SettingPicker {
             [Option(label: "Never", value: "", detail: "default"), Option(label: "In Splits", value: "split"),
              Option(label: "Always", value: "always")]
         },
+        SettingPicker(key: "toolbar", title: "Toolbar", symbol: "rectangle.topthird.inset.filled") {
+            [Option(label: "Always", value: "", detail: "the top row is always there (default)"),
+             Option(label: "On Hover", value: "hover", detail: "hidden; the pointer at the window's top edge shows it"),
+             Option(label: "Hidden", value: "hidden", detail: "the panes take its room")]
+        },
+        SettingPicker(key: "sidebar-font-size", title: "Sidebar Text Size", symbol: "textformat.size") {
+            [Option(label: "11", value: "11"), Option(label: "12", value: "12"), Option(label: "13.5", value: "", detail: "default"),
+             Option(label: "15", value: "15"), Option(label: "16", value: "16"), Option(label: "18", value: "18")]
+        },
+        SettingPicker(key: "notification-style", title: "Notification Style", symbol: "bell.badge.fill") {
+            [Option(label: "macOS Banners", value: "", detail: "Notification Center's (default)"),
+             Option(label: "Cards in the Window", value: "window", detail: "over the panes of the window in front"),
+             Option(label: "Banners and Cards", value: "both")]
+        },
+        SettingPicker(key: "notification-position", title: "Notification Position", symbol: "bell.badge.fill") {
+            [Option(label: "Top Right", value: "", detail: "default"), Option(label: "Top Center", value: "top-center"),
+             Option(label: "Top Left", value: "top-left"), Option(label: "Bottom Right", value: "bottom-right"),
+             Option(label: "Bottom Center", value: "bottom-center"), Option(label: "Bottom Left", value: "bottom-left")]
+        },
     ]
 
     static func named(_ key: String) -> SettingPicker? { all.first { $0.key == key } }
