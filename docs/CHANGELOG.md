@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.7.13
+
+> Rex 1.0's settings, in Libertty: Display P3, text kept to the theme's colors, faux bold and italic, five cursor trails, rounded selections and a shine on copy, a sidebar text size, a toolbar that hides, notifications as cards in the window, a quieter activity sound, launching without a window or a Dock icon, and actions to move tabs, close the others and copy a pane's ID or a bug report's details.
+
+- **Colors and fonts**
+  - **Display P3** (`window-colorspace = display-p3`, Ghostty's key): the theme's colors and the ones programs ask for are read as Display P3, so on a wide-gamut screen the same values show more saturated. The pane, its dimming and the window around it, the Quick Terminal, picture in picture and floating panes use the same space. Settings ▸ Terminal ▸ Colors.
+  - **Keep text to the theme's colors** (`force-theme-palette`, off by default): text a program colors itself, in 24-bit or 256 colors, is drawn in the nearest of the theme's colors — nearest as the eye sees it, in OKLab — so every program's output stays in the theme. Backgrounds and the theme's own 16 colors are left alone.
+  - **Faux bold and italic** (`font-synthetic-style`, as in Ghostty): a font with no bold or italic of its own, such as Monaco, showed such text as regular. Italic is now slanted and bold drawn heavier, bold italic both; `false`, or `no-bold` / `no-italic` / `no-bold-italic`, turns them off.
+- **Cursor and selection**
+  - **Cursor trails in five looks** (`cursor-trail-style`): with `cursor-trail = true`, a jump of the cursor leaves a fade (the trail as before), a smear, a comet, a ripple or a rainbow. Each plays for a fraction of a second and a pane draws no frames once it's done; Reduce Motion turns them off.
+  - **The cursor's blink speed** (`cursor-blink-interval`, 100–2000 ms, default 600).
+  - **Keep the cursor's style** (`cursor-style-force`): `cursor-style` is the shape drawn, whatever a program asks for (an editor's bar in insert mode); whether it blinks is still the program's to say.
+  - **Rounded selections** (`selection-round-corners`, on by default): the selection's corners are rounded, the inside of a turn where it steps across lines too.
+  - **A shine when copying** (`copy-shine`, on by default): ⌘C, copy on select and copy mode's y sweep a light across what was copied. Off under Reduce Motion.
+- **The window**
+  - **Sidebar text size** (`sidebar-font-size`, 10–20 points, default 13.5): the tabs' names, their second lines, the group headers and the rows grow and shrink together, the selection card too. Changing `sidebar-rows` while Libertty runs now takes effect at once, as it should have.
+  - **Hide the toolbar** (`toolbar = always | hover | hidden`): hidden, the window's top row leaves the layout and the panes and sidebar take its room. On hover it comes back over the panes when the pointer reaches the top edge; `reveal_toolbar` (the palette's Show Toolbar) shows it for a moment. Shown again, it doesn't resize the panes.
+  - **Notifications as cards in the window** (`notification-style = system | window | both`, `notification-position`): a card over the panes of the window in front, in any of six places, three at most; a click goes to its pane. With no window to show it, a banner goes out after all. The default is macOS's banners, as before.
+  - **Activity sound volume** (`program-status-sound-volume`, 0 to 1 or a percentage).
+- **The app**
+  - **Start without a window** (`initial-window = false`, as in Ghostty): Libertty starts in the background, its sessions running on in liberttyd; the Dock icon, the menu bar, a global hotkey or New Window brings last time's windows back. A folder from Finder, `+new-window` or `+open` still opens at once, and an update's restart brings back the windows that were open.
+  - **Out of the Dock** (`macos-hidden = always`, as in Ghostty): no Dock icon and no place in ⌘-Tab, the menu-bar icon shown instead whatever `menu-bar-icon` says; it switches live.
+  - **Links to other apps** (`app-links = ask | allow | deny`): what ⌘-clicking a program's `vscode:`, `slack:` or `zoommtg:` link does. It asks by default, as before; a link to a file that would run always asks.
+- **Actions**: `move_tab:N` (as in Ghostty: N places along the list, round past either end, within its group in a grouped sidebar); `move_tab_to_workspace:next|previous|N` (the window follows it; a workspace's last terminal tab takes its documents along and the workspace ends); `close_other_tabs` and `close_other_panes` (asking once about running programs and unsaved documents; Undo brings them back); `copy_pane_id` (the pane's `$LIBERTTY_SESSION`); `copy_debug_info` (Help ▸ Copy Debug Info: the version, the Mac and macOS, the windows, liberttyd's state and the settings changed from the defaults — paths, commands, host names and keybind text left out).
+- Inside: the cursor effects and the shine are Libertty's own Metal shader, one quad each, drawn only while they play. New checks: `color-font` and `cursor-effects` by pixel; the fixtures `colorspace`, `toolbar`, `sidebar-text-size`, `notification-cards`, `move-tab`, `move-tab-workspace`, `close-others`, `copy-ids`, `app-links`; `CursorEffectsTests`, `WindowChromeSettingsTests`, `DebugInfoTests`. The snapshot probe draws an animation at a moment of its choosing (`--effect-at`, `--shine-at`); the UI probe gains `expect-colorspace:`, clipboard and link steps, and records outside links instead of opening them. Seen only off screen so far: Display P3 on a wide-gamut display, the toolbar's hover at the real top edge, `initial-window` and `macos-hidden` at a real launch, and the quieter sound.
+
 ## 0.7.12
 
 > 鼠标移到顶上那排图标上时，图标不再往下跳一个标题栏的高度。

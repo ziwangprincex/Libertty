@@ -299,3 +299,25 @@ Rex 在 11 月 16 日一天发了 1990–2003 八个版本，更新说明是空�
 | 最小化浮动 pane 变成胶囊 | Rex 2003 | ✅ `floating-minimized-corner`、拖到别的角；`floating-capsules.txt` |
 | 脚本弹框 | Rex 2003 `rex.ui.input/pick` | ✅ `+pick`、`+input`（命令面板里问，Esc 退出 1、超时 124、已有一个在问时 5）；`ScriptPromptTests`、`script-prompts.txt`。只在本机 |
 | 侧栏选中卡片比行窄、标签多时窗口变高 | — | ✅ 卡片宽度每次按行算；列表放不下时滚动；`sidebar-card.txt`（用常驻滚动条跑） |
+
+## 17. 对齐 Rex 1.0（2026-12-10，界面部分）
+
+差距是对照本机 Rex 1.0.1 的命令行、`rex api list` 和 App 的 action 与设置项逐条核实的（Rex 的在线文档本机连不上）。这一节只做界面和设置；`rex cp`、主机上的 `rex open`、`forward ssh-agent`、标签/布局级命令行、常驻的 `init.lua` 式脚本留到下一轮。Rex 的备选 App 图标、内置 Tailscale（tsnet）不做。
+
+| 功能 | 对方 | Libertty |
+|---|---|---|
+| Display P3 色彩 | Rex 1.0 Use Display P3 Color Space | ✅ `window-colorspace = display-p3`（Ghostty 同名）：pane 的绘制层、变暗层、卡片底色、Quick Terminal、画中画和浮动 pane 都用同一色彩空间，快照按它标注；`color-font-test.sh`、`colorspace.txt`。⚠️ 广色域屏上的实际效果没在真机上看过 |
+| 文字只用主题配色 | Rex 1.0 Force Theme Palette for Text | ✅ `force-theme-palette`：程序自己指定颜色的文字（24 位色、256 色的 16–255）改用主题 16 色和前景色里最接近的颜色（OKLab），背景和主题自己的 16 色不动；OSC 4 改了主题色时重算；`ColorTests`、`color-font-test.sh` |
+| 模拟粗体和斜体 | Rex 1.0 Force Bold and Italic Styles | ✅ `font-synthetic-style`（Ghostty 同名和取值）：缺粗体就加粗描边，缺斜体就倾斜约 14°；以前这类文字直接显示成常规字形。Rex 的“只粗体 / 只斜体 / 都不”用已有的 `font-style-bold/italic = false`；`FontStyleTests`、`color-font-test.sh`（Monaco） |
+| 光标特效 | Rex 1.0 Cursor Shaders | ✅ `cursor-trail-style = fade/smear/comet/ripple/rainbow`（自己写的 Metal，只在播放时出帧，减弱动态效果时关闭）；Rex 九种里其余几种和这五种太像，没做；`CursorEffectsTests`、`cursor-effects-test.sh` |
+| 光标闪烁速度 | Rex 1.0 Cursor Blink Speed | ✅ `cursor-blink-interval`（100–2000 ms，默认 600） |
+| 固定光标样式 | Rex 1.0 Force Cursor Style | ✅ `cursor-style-force`：忽略程序的 DECSCUSR，闪烁仍由程序决定；像素检查 |
+| 圆角选区、拷贝时的光效 | Rex 1.0 Rounded Selection Corners、Play Animation on Copy | ✅ `selection-round-corners`、`copy-shine`（都默认开）：跨行台阶的内角也补圆；⌘C、选中即拷贝、复制模式 y 时一道光扫过；`SelectionShapeTests`、像素检查在固定时刻取样 |
+| 侧栏文字大小 | Rex Sidebar Text Size | ✅ `sidebar-font-size`（10–20，默认 13.5），行高、第二行、分组标题、选中卡片一起缩放；顺手修了运行中改 `sidebar-rows` 不生效；`sidebar-text-size.txt` |
+| 工具栏：始终/悬停/隐藏 | Rex Toolbar Behavior | ✅ `toolbar = always/hover/hidden`，隐藏时顶栏退出布局，悬停顶边或 `reveal_toolbar` 时盖在面板上出现，不改面板尺寸；`toolbar.txt`。⚠️ 真实鼠标的顶边悬停没在屏幕上看过；隐藏时没有可拖动窗口的地方 |
+| 窗口内通知卡片 | Rex Notification Position | ✅ `notification-style = system/window/both`、`notification-position` 六个位置；走原有 `Notifier`，最多三张，点了去对应 pane，没窗口时退回横幅；默认仍是系统横幅；`notification-cards.txt` |
+| 活动提示音音量 | Rex Activity Sound Volume | ✅ `program-status-sound-volume`（0–1 或百分比）；`program-status-settings.txt` |
+| 启动时不开窗口 | Rex Show Window on Launch | ✅ `initial-window = false`（Ghostty 同名）：会话继续在 liberttyd 里跑，程序坞、菜单栏、全局快捷键或新建窗口找回上次的窗口。⚠️ 只单测了判断逻辑 |
+| 不在程序坞显示 | Rex Show App Icon | ✅ `macos-hidden = always`（Ghostty 同名）：不进程序坞和 ⌘-Tab，菜单栏图标强制显示，可即时切换。备选 App 图标不做 |
+| 打开其他 App 的链接 | Rex Links That Open Apps | ✅ `app-links = ask/allow/deny`；会运行的 `file:` 链接始终询问；`app-links.txt` |
+| 标签和 pane 的动作 | Rex Move Tab、Move Tab to Next/Previous Session、Close Other Panes/Tabs、Copy Block ID、Copy Debug Info | ✅ `move_tab:N`、`move_tab_to_workspace:next|previous|N`、`close_other_tabs`、`close_other_panes`、`copy_pane_id`、`copy_debug_info`（路径、命令、主机名、按键文本不写出）；`move-tab.txt`、`move-tab-workspace.txt`、`close-others.txt`、`copy-ids.txt`、`DebugInfoTests` |
