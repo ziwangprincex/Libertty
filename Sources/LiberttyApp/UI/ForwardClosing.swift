@@ -34,6 +34,17 @@ enum ForwardClosing {
         }
     }
 
+    /// Close every forward given (Close All Port Forwards), each undoable on
+    /// its own as Close is — one after another on ssh's own queue.
+    static func closeAll(_ forwards: [PortForward], window: NSWindow?) {
+        work.async { [weak window] in
+            var gone: [PortForward] = []
+            for forward in forwards where PortForwarder.shared.close(id: forward.id) { gone.append(forward) }
+            guard !gone.isEmpty else { return }
+            DispatchQueue.main.async { MainActor.assumeIsolated { for forward in gone { closed(forward, window: window) } } }
+        }
+    }
+
     /// Undo the close of the forward `id` names, from its list's Undo.
     static func undo(_ id: String) {
         guard let entry = entries[id] else { return }

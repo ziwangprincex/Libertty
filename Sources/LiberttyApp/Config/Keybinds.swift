@@ -238,7 +238,7 @@ enum Action: Equatable {
     case moveTab(Int), moveTabToWorkspace(WorkspaceTarget)
     case gotoSplit(SplitTarget), resizeSplit(Direction, Int), swapSplit(Direction), equalizeSplits, toggleSplitZoom
     case increaseFontSize(Double), decreaseFontSize(Double), resetFontSize
-    case copyToClipboard, pasteFromClipboard, selectAll, clearScreen, resetInputModes
+    case copyToClipboard, pasteFromClipboard, pasteMatchingStyle, selectAll, clearScreen, resetInputModes
     /// Files (or photos and videos from Photos) picked in a panel, typed into the pane as a drop types them.
     case insertFile, insertPhoto
     case scrollToTop, scrollToBottom, scrollPageUp, scrollPageDown, scrollPageLines(Int), jumpToPrompt(Int)
@@ -263,6 +263,11 @@ enum Action: Equatable {
     /// The focused pane's session ID ($LIBERTTY_SESSION) / what to say in a
     /// bug report (DebugInfo), to the clipboard.
     case copyPaneID, copyDebugInfo
+    /// The focused pane's session link (`libertty://session/ID`), to the clipboard.
+    case copySessionLink
+    /// Rex's Show Key Hints: the keys that can follow now, listed at once.
+    /// List Next / List Previous: the next or previous row of the open list.
+    case showKeyHints, listNext, listPrevious
     case toggleCopyMode, toggleHintMode, quickLook
     case showCompletions, clearAutocompleteHistory
     case undo, redo
@@ -289,6 +294,7 @@ enum Action: Equatable {
         ("equalize_splits", .equalizeSplits), ("toggle_split_zoom", .toggleSplitZoom),
         ("reset_font_size", .resetFontSize),
         ("copy_to_clipboard", .copyToClipboard), ("paste_from_clipboard", .pasteFromClipboard),
+        ("paste_matching_style", .pasteMatchingStyle),
         ("select_all", .selectAll), ("clear_screen", .clearScreen),
         ("reset_input_modes", .resetInputModes),
         ("insert_file", .insertFile), ("insert_photo", .insertPhoto),
@@ -314,7 +320,8 @@ enum Action: Equatable {
         ("open_git", .openGit), ("open_browser", .openBrowser), ("focus_address", .focusAddress), ("open_tasks", .openTasks), ("new_canvas", .newCanvas), ("open_profiler", .openProfiler), ("open_board", .openBoard), ("open_plugins", .openPlugins), ("open_screen", .openScreen),
         ("toggle_picture_in_picture", .togglePictureInPicture),
         ("toggle_broadcast_input", .toggleBroadcastInput), ("toggle_tab_mute", .toggleTabMute), ("toggle_tab_unread", .toggleTabUnread), ("copy_command_output", .copyCommandOutput),
-        ("copy_pane_id", .copyPaneID), ("copy_debug_info", .copyDebugInfo),
+        ("copy_pane_id", .copyPaneID), ("copy_debug_info", .copyDebugInfo), ("copy_session_link", .copySessionLink),
+        ("show_key_hints", .showKeyHints), ("list_next", .listNext), ("list_previous", .listPrevious),
         ("toggle_copy_mode", .toggleCopyMode), ("toggle_hint_mode", .toggleHintMode),
         ("quick_look", .quickLook),
         ("show_completions", .showCompletions), ("clear_autocomplete_history", .clearAutocompleteHistory),
@@ -491,6 +498,7 @@ enum Action: Equatable {
         ("increase_font_size:N", "Bigger text by N points"), ("decrease_font_size:N", "Smaller text by N points"),
         ("reset_font_size", "Back to the configured font size"),
         ("copy_to_clipboard", "Copy the selection"), ("paste_from_clipboard", "Paste"), ("select_all", "Select everything"),
+        ("paste_matching_style", "Paste the clipboard as plain text only, whatever styling or files it carries (Paste and Match Style)"),
         ("insert_file", "Pick files or folders and type their quoted paths into the focused pane, as dropping them would (on a host's pane they're uploaded there first)"),
         ("insert_photo", "Pick photos and videos from your Photos library: each is saved as a file, its path typed into the focused pane as insert_file does"),
         ("clear_screen", "Clear the screen and scrollback; the shell redraws its prompt"),
@@ -564,6 +572,10 @@ enum Action: Equatable {
         ("copy_command_output", "Copy what the last command printed (needs shell integration)"),
         ("copy_pane_id", "Copy the focused pane's session ID ($LIBERTTY_SESSION), for libertty +capture, +send and the like"),
         ("copy_debug_info", "Copy what a bug report needs: Libertty's version, this Mac and macOS, liberttyd's state, and the settings you changed (keybind lines, commands and paths left out)"),
+        ("copy_session_link", "Copy a link to the focused pane's session (libertty://session/ID) that opens it here, as Copy Session Link does"),
+        ("show_key_hints", "Show the keys that can follow the sequence under way, or a key mode's keys, at once (Rex's Show Key Hints)"),
+        ("list_next", "Move the highlight of the open list (the command palette) down a row, as ↓ does"),
+        ("list_previous", "Move the highlight of the open list (the command palette) up a row, as ↑ does"),
         ("toggle_copy_mode", "Copy mode: move through the screen and scrollback by key (h j k l, w b e, 0 $, gg G, { } prompts, / ? n N find), select (v V ⌃V) and copy (y); Esc leaves"),
         ("toggle_hint_mode", "Label every link, path, commit hash and address on screen: type a label to open it (as ⌘-click does), in capitals to copy it"),
         ("quick_look", "Preview the files and web pages on screen with Quick Look, ← → between them (⇧⌘-click previews one); again closes"),
@@ -847,12 +859,13 @@ struct Keybinds: Equatable {
             "cmd+f=start_search", "escape=end_search", "cmd+e=search_selection",
             "cmd+g=navigate_search:next", "cmd+shift+g=navigate_search:previous",
             "cmd+ctrl+s=toggle_sidebar", "cmd+alt+i=toggle_inspector",
-            "cmd+c=copy_to_clipboard", "cmd+v=paste_from_clipboard", "cmd+a=select_all", "cmd+k=clear_screen",
+            "cmd+c=copy_to_clipboard", "cmd+v=paste_from_clipboard", "cmd+alt+shift+v=paste_matching_style",
+            "cmd+a=select_all", "cmd+k=clear_screen",
             "cmd+r=reset_input_modes",
             "cmd+equal=increase_font_size:1", "cmd+plus=increase_font_size:1",
             "cmd+minus=decrease_font_size:1", "cmd+0=reset_font_size",
             "cmd+n=new_window", "cmd+t=new_tab",
-            "cmd+w=close_surface", "cmd+alt+w=close_tab", "cmd+shift+w=close_window",
+            "cmd+w=close_surface", "cmd+alt+w=close_tab", "cmd+shift+w=close_window", "cmd+alt+c=copy_session_link",
             "cmd+alt+shift+w=close_all_windows",
             "cmd+shift+r=prompt_tab_title", "cmd+p=goto_pane", "cmd+j=goto_attention", "cmd+shift+o=resume_conversation", "cmd+alt+t=new_tab_in_worktree", "cmd+shift+l=toggle_appearance",
             "cmd+y=quick_look",
@@ -1146,6 +1159,30 @@ struct Keybinds: Equatable {
             if !next.isEmpty { return next }
         }
         return table.continuations(after: pressed)
+    }
+
+    /// Every key that can be pressed next (Rex's Show Key Hints): what a
+    /// sequence under way can go on with, or with nothing pressed, every key
+    /// the innermost key mode binds (its single keys, and the first keys of
+    /// its sequences) — outside a mode, the first keys of the sequences.
+    func keyHints(after pressed: [Trigger], stack: [KeyModes.Frame]) -> [(key: Trigger, action: Action?)] {
+        if !pressed.isEmpty { return continuations(after: pressed, stack: stack) }
+        func rows(of table: Table, includingKeys: Bool) -> [(key: Trigger, action: Action?)] {
+            var rows: [(key: Trigger, action: Action?)] = includingKeys ? table.local.map { ($0.trigger, $0.action) } : []
+            for s in table.sequences where !s.triggers.isEmpty {
+                let first = s.triggers[0]
+                if !rows.contains(where: { $0.key == first }) { rows.append((first, nil)) }
+            }
+            return rows.sorted { $0.key.displayString < $1.key.displayString }
+        }
+        for frame in stack.reversed() {
+            guard let mode = modeTables[frame.name] else { continue }
+            let next = rows(of: mode.table, includingKeys: true)
+            if !next.isEmpty { return next }
+        }
+        // Outside a mode only the keys that start sequences: every ordinary
+        // binding would fill the pane and say little.
+        return rows(of: table, includingKeys: false)
     }
 
     /// The keys bound to `action` as shown beside its name: "⌘D", or a

@@ -478,6 +478,45 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     }
 
     /// Clicking the Dock icon with no windows open opens one.
+    /// `libertty://session/<id>` (Copy Session Link), from Finder, a browser or `open`.
+    func application(_ application: NSApplication, open urls: [URL]) {
+        let ids = urls.compactMap(SessionLink.sessionID(from:))
+        guard !ids.isEmpty else { return }
+        // Once the event loop runs: the saved windows are back by then.
+        DispatchQueue.main.async { [weak self] in
+            for id in ids { self?.revealSession(id: id) }
+        }
+    }
+
+    /// Bring session `id` forward: its pane if a window has it, else the
+    /// session liberttyd keeps (attached in the front local window, or a
+    /// window of its own). Returns whether it was found.
+    @discardableResult
+    func revealSession(id: String) -> Bool {
+        if reveal(paneID: id) { return true }
+        if Persistence.enabled, let sessions = DaemonClient.sessions(), sessions.contains(where: { $0.id == id }) {
+            let local = frontController?.host == nil ? frontController : controllers.first { $0.host == nil }
+            if let local, local.attachTab(id, on: nil) {
+                local.window?.makeKeyAndOrderFront(nil)
+                activate()
+                return true
+            }
+            let config = ConfigStore.shared.config
+            let saved = SavedWindow(frame: "", sidebar: config.windowSidebar, inspector: config.windowInspector,
+                                    fontSize: nil, selected: 0, tabs: [SavedTab(panes: SavedPane(session: id))])
+            if let controller = TerminalWindowController.restore(saved, live: [id], config: config) {
+                show(controller)
+                activate()
+                return true
+            }
+        }
+        let alert = NSAlert()
+        alert.messageText = L10n.t("Couldn't open session link")
+        alert.informativeText = L10n.t("The session isn't running on this Mac, or another Mac keeps it.")
+        alert.runModal()
+        return false
+    }
+
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         // Only when there's no window at all: minimized ones count as none
         // visible, and AppKit brings one of them back itself (as Ghostty lets it).
@@ -507,6 +546,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         if launched, !oneShot { MainActor.assumeIsolated { MenuBarIcon.shared.apply(store.config.showsMenuBarIcon) } }
         if launched, !oneShot { applyDockPresence(store.config) }
         if launched, !oneShot { MainActor.assumeIsolated { WebAccess.shared.apply(store.config) } }
+        if launched, !oneShot { LoginItem.apply(store.config.openAtLogin) }
         let keybinds = store.keybinds
         // Key modes: a mode the new keybinds no longer define takes its frame
         // with it, and a sequence under way may no longer exist.
@@ -1250,11 +1290,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         edit.addItem(.separator())
         item("Copy", .copyToClipboard, selector: #selector(NSText.copy(_:)), in: edit)
         item("Paste", .pasteFromClipboard, selector: #selector(NSText.paste(_:)), in: edit)
+        item("Paste and Match Style", .pasteMatchingStyle, symbol: "doc.on.clipboard", in: edit)
         item("Attach Files…", .insertFile, symbol: "doc.badge.plus", in: edit)
         item("Attach from Photos…", .insertPhoto, symbol: "photo.badge.plus", in: edit)
         item("Select All", .selectAll, selector: #selector(NSResponder.selectAll(_:)), in: edit)
         item("Copy Output of Last Command", .copyCommandOutput, symbol: "text.append", in: edit)
         item("Copy Pane ID", .copyPaneID, symbol: "doc.on.doc", in: edit)
+        item("Copy Session Link", .copySessionLink, symbol: "link", in: edit)
         item("Copy Mode", .toggleCopyMode, symbol: "character.cursor.ibeam", in: edit)
         item("Hint Mode", .toggleHintMode, symbol: "character.textbox", in: edit)
         item("Compose Prompt…", .toggleComposer, symbol: "square.and.pencil", in: edit)

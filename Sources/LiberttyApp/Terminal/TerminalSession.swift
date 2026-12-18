@@ -136,7 +136,7 @@ final class TerminalSession {
     /// Under `lock`.
     private var kittyFlagsResetPending = false
     /// OSC 52 policy (`clipboard-read`, `clipboard-write`); under `lock`.
-    private var clipboardRead = false
+    private var clipboardRead = Config.ClipboardRead.deny
     private var clipboardWrite = true
     /// `scrollback-limit` as last applied; under `lock`. A terminal replaced
     /// on `io` (a catch-up) is set up with it: the config itself is the main
@@ -1719,8 +1719,17 @@ final class TerminalSession {
         return true
     }
 
-    /// OSC 52 paste request (with `lock` held): only when `clipboard-read = allow`.
-    fileprivate var clipboardReadAllowed: Bool { clipboardRead }
+    /// OSC 52 paste request (with `lock` held): `clipboard-read`'s policy,
+    /// asking once per program when it's `ask`.
+    fileprivate var clipboardReadPolicy: Config.ClipboardRead { clipboardRead }
+
+    /// Who asks: the program in front, as this Mac's process table says or
+    /// as the host's liberttyd reported; empty for the shell itself.
+    fileprivate var clipboardProgram: String {
+        if let name = reportedProgram?.name, !name.isEmpty { return name }
+        if let shell = shellPID, let p = Self.foregroundProcess(ofShell: shell) { return p.name }
+        return ""
+    }
 
     /// A command typed once the shell shows its first prompt (a conversation
     /// resumed): as you'd type it, so the shell has it in its history and is
@@ -2006,7 +2015,12 @@ private let onClipboardRead: GhosttyTerminalClipboardReadFn = { _, userdata, req
     guard let request, let s = session(userdata) else { return }
     var reply = GhosttyClipboardReadReply()
     reply.size = MemoryLayout<GhosttyClipboardReadReply>.size
-    guard s.clipboardReadAllowed, request.pointee.location == GHOSTTY_CLIPBOARD_LOCATION_STANDARD,
+    let allowed: Bool = switch s.clipboardReadPolicy {
+    case .allow: true
+    case .deny: false
+    case .ask: ClipboardConsent.ask(program: s.clipboardProgram, host: s.host?.destination)
+    }
+    guard allowed, request.pointee.location == GHOSTTY_CLIPBOARD_LOCATION_STANDARD,
           let text = NSPasteboard.general.string(forType: .string) else {
         reply.result = GHOSTTY_CLIPBOARD_READ_RESULT_DENIED
         request.pointee.reply?(request, &reply)

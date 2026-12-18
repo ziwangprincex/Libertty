@@ -90,6 +90,14 @@ cat > $APP/Contents/Info.plist <<PLIST
     <!-- AppleScript: Resources/Libertty.sdef (Sources/LiberttyApp/App/Scripting.swift). -->
     <key>NSAppleScriptEnabled</key><true/>
     <key>OSAScriptingDefinition</key><string>Libertty.sdef</string>
+    <!-- Session links (Copy Session Link): libertty://session/<id>. -->
+    <key>CFBundleURLTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleURLName</key><string>dev.libertty.terminal.session</string>
+            <key>CFBundleURLSchemes</key><array><string>libertty</string></array>
+        </dict>
+    </array>
     <!-- Default terminal (Libertty ▸ Make Libertty the Default Terminal), folders and scripts opened with Libertty. -->
     <key>CFBundleDocumentTypes</key>
     <array>

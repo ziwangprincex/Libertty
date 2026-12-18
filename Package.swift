@@ -81,7 +81,8 @@ let package = Package(
             name: "LiberttyApp",
             dependencies: ["CGhosttyVt", "CPty", "LiberttyCore", "KubaiIcons", "CLua"],
             path: "Sources/LiberttyApp",
-            swiftSettings: vtSwift + probes
+            swiftSettings: vtSwift + probes,
+            linkerSettings: [.linkedFramework("ServiceManagement")]
         ),
         .executableTarget(
             name: "Libertty",

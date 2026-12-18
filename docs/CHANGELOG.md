@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.7.14
+
+> Layout kept by liberttyd (`+tabs`, `+layout`), and the rest of Rex's settings: cursor thickness, rounded corners and smooth movement with a live preview, bright bold text, keeping a session open when its last tab closes, asking before a program reads the clipboard, an ssh proxy, session links, port forwards filtered and closed all at once, Open at Login, and Paste and Match Style.
+
+- **Layout in liberttyd** (roadmap §18, P0–P1): the window layout (SavedState and the rest) moved to LiberttyCore, unchanged on disk. liberttyd answers a new `layouts` request with every Mac's layout as JSON and keeps them in a file beside its socket, so the liberttyd its guardian starts after a crash has the windows back as well as the sessions; `libertty +tabs` and `libertty +layout` (`--all`, `--json`, `--host`) read them, asking a running app to save first so a split just made shows.
+- **Cursor** (`cursor-thickness`, `cursor-rounded`, `cursor-smooth`): the cursor's stroke from 0.5 to 3 pixels, rounded corners (a bar and an underline as capsules), and a short glide from cell to cell instead of a jump (off under Reduce Motion). Settings ▸ Terminal ▸ Cursor draws the cursor as these settings make it, and the Typography preview shows it too.
+- **Bold text in bright colors** (`bold-bright = off | always | light | dark`): bold text in the theme's eight ANSI colors is drawn in its bright half, always or for light or dark themes only.
+- **Closing the last tab** (`closing-last-tab = close | keep`): keep leaves the session open with no tabs when its last tab closes or its program exits — the workspace stays in the sidebar, the pane says so and opens a new tab (⌘T), and documents opened beside the last terminal stay.
+- **Undo Close's time in Settings**: `undo-timeout` as a choice (off, 5, 15 or 30 seconds, 1 or 5 minutes).
+- **Clipboard reads ask first** (`clipboard-read = allow | ask | deny`): with ask, a program reading the clipboard shows Allow / Always Allow / Don't Allow once, named by the program and host; Always Allow remembers the program (on every host) until Libertty quits.
+- **An ssh proxy** (`ssh-proxy = socks5://host:port | http://user:pass@host:port`): Libertty's ssh connections go through a SOCKS5 (with user name and password) or HTTP CONNECT (Basic) proxy with `ProxyCommand`; your own ssh is untouched. Settings ▸ Remote Hosts ▸ Proxy.
+- **Port forwards** (Settings ▸ Remote Hosts): a Filter forwards field, Close All Port Forwards (each close still undoable), and No matching port forwards when nothing matches.
+- **Session links**: Copy Session Link (⌘⌥C, the palette, Edit ▸ Copy Session Link) copies `libertty://session/<id>`; opening one brings that session's pane forward, attaches the session in the front local window if no window shows it, or says it couldn't. The app bundle registers the `libertty` URL scheme.
+- **Show Key Hints, List Next, List Previous**: `show_key_hints` lists the keys that can follow the sequence under way or a key mode's keys at once; `list_next` and `list_previous` move the command palette's highlight as ↓ and ↑ do.
+- **Open at Login** (`open-at-login`): Settings ▸ Interface ▸ Launch adds Libertty to macOS's Login Items, with a way to Login Items when macOS asks for approval; development builds say it isn't available.
+- **Smaller things**: Paste and Match Style (⌥⇧⌘V, `paste_matching_style`: plain text only); Copy Relative Path and Show Original in Finder (for links) in the sidebar's file menu; Show Other Remote Hosts and About This Connection on the host chip.
+- Inside: `RexParityTests`; `+proxy-connect` and `+clipboard-ask` as hidden commands; the Chinese table covers the new settings and prompts.
+
 ## 0.7.13
 
 > Rex 1.0's settings, in Libertty: Display P3, text kept to the theme's colors, faux bold and italic, five cursor trails, rounded selections and a shine on copy, a sidebar text size, a toolbar that hides, notifications as cards in the window, a quieter activity sound, launching without a window or a Dock icon, and actions to move tabs, close the others and copy a pane's ID or a bug report's details.

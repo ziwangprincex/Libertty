@@ -189,9 +189,26 @@ final class TerminalRenderer {
     private var lastCursorCell: (column: Int, row: Int)?
     private var trail: (from: SIMD4<Float>, fromShape: SIMD4<Float>, start: CFTimeInterval)?
     /// A trail plays, or the copy shine: the view keeps drawing frames until it's done.
-    var isAnimating: Bool { trail != nil || shine != nil }
+    var isAnimating: Bool { trail != nil || shine != nil || glide != nil }
     /// `cursor-style-force`: the cursor in this shape whatever a program asks (nil: as it asks).
     var forcedCursorStyle: GhosttyCursorStyle?
+    /// `cursor-thickness`: the cursor's stroke in points (times the display's
+    /// scale, in pixels): a bar's or underline's width, a block's edge.
+    var cursorThickness: Double = 1.5
+    /// `cursor-rounded`: the cursor with rounded corners.
+    var cursorRounded = false
+    /// `cursor-smooth`: glide the cursor between cells instead of jumping.
+    var cursorSmooth = false
+    /// `bold-bright`: bold text in the theme's bright ANSI colors, always or
+    /// for light or dark themes.
+    var boldBright = Config.BoldBright.off
+    /// Whether the theme drawn is dark (`bold-bright`).
+    var themeIsDark = true
+    /// Where the cursor was drawn last frame (`cursor-smooth`), and the glide
+    /// in progress from where it was to its new cell.
+    private var drawnCursorShape: SIMD4<Float>?
+    private var glide: (from: SIMD4<Float>, to: SIMD4<Float>, start: CFTimeInterval)?
+    static let glideDuration: CFTimeInterval = 0.08
     /// `cursor-blink-interval`, in seconds: how long each half of a blink lasts.
     var blinkInterval: TimeInterval = 0.6
     /// `selection-round-corners`.
@@ -388,6 +405,11 @@ final class TerminalRenderer {
         cursorTrail = config.cursorTrail
         trailStyle = config.cursorTrailStyle
         forcedCursorStyle = config.cursorStyleForce ? Self.cursorStyle(config.cursorStyle) : nil
+        cursorThickness = config.cursorThickness
+        cursorRounded = config.cursorRounded
+        cursorSmooth = config.cursorSmooth
+        boldBright = config.boldBright
+        themeIsDark = theme.isDark
         blinkInterval = Double(config.cursorBlinkInterval) / 1000
         roundSelection = config.selectionRoundCorners
         copyShine = config.copyShine
@@ -557,6 +579,8 @@ final class TerminalRenderer {
         lastCursorRect = cell
         lastCursorShape = cell
         lastCursorCell = (column, row)
+        drawnCursorShape = cell
+        glide = nil
     }
 
     /// Images shown by placeholder cells, from this frame's rows.
@@ -841,6 +865,12 @@ final class TerminalRenderer {
 
             var fg = colors.foreground
             if graphemes > 0 || style.inverse, let color = cells.foreground() { fg = color }
+            // `bold-bright`: bold text in the theme's bright ANSI colors.
+            if style.bold, appliesBoldBright, !style.inverse,
+               let index = cells.foregroundPaletteIndex(), index < 8 {
+                let bright = framePalette[Int(index) + 8]
+                fg = RGB(bright.r, bright.g, bright.b)
+            }
             var bg = cells.background()
             // Its own background, as Ghostty judges whether a row may be carried.
             let ownBackground = bg
@@ -924,6 +954,16 @@ final class TerminalRenderer {
         // round it: assembleInstances.)
         row.selection = selection.map { $0.lowerBound..<($0.upperBound + 1) }
         return row
+    }
+
+    /// Whether `bold-bright` brightens bold text for the theme drawn.
+    private var appliesBoldBright: Bool {
+        switch boldBright {
+        case .off: false
+        case .always: true
+        case .light: !themeIsDark
+        case .dark: themeIsDark
+        }
     }
 
     private func appendDecorations(style: GhosttyStyle, color: UInt32, left: Float, top: Float,
@@ -1056,7 +1096,8 @@ final class TerminalRenderer {
             let top = origin.y + Float(cursor.viewport_y) * ch
             let width = cw * cells
             let color = colors.cursor.packed()
-            let thin = max(1, Float(fonts.scale * 1.5).rounded())
+            // `cursor-thickness`: 0.5 to 3 points, in drawable pixels.
+            let thin = max(1, Float(CGFloat(cursorThickness) * fonts.scale).rounded())
 
             // `cursor-style-force`: the configured shape, whatever the program asked for.
             var style = forcedCursorStyle ?? cursor.visual_style
@@ -1068,6 +1109,31 @@ final class TerminalRenderer {
             case GHOSTTY_CURSOR_STYLE_UNDERLINE: SIMD4(left, top + ch - thin, width, thin)
             default: cell
             }
+
+            // `cursor-smooth`: glide from where it was drawn to its new cell.
+            var at = shape
+            if cursorSmooth, focused, preedit.isEmpty, !Motion.reduced {
+                let now = clock()
+                if let g = glide {
+                    let p = Float((now - g.start) / Self.glideDuration)
+                    if p >= 1 || p < 0 {
+                        glide = nil
+                    } else {
+                        at = g.from + (g.to - g.from) * (1 - pow(1 - p, 3))
+                        // Moved again mid-glide: go on from here.
+                        if g.to != shape { glide = (from: at, to: shape, start: now) }
+                    }
+                }
+                if let last = drawnCursorShape, glide == nil, last != shape, last.z == shape.z, last.w == shape.w {
+                    glide = (from: last, to: shape, start: now)
+                    at = last
+                }
+                drawnCursorShape = shape
+            } else {
+                glide = nil
+                drawnCursorShape = nil
+            }
+            let resting = glide == nil
 
             // `cursor-trail`: where it moved from fades out behind it.
             let place = (column: Int(column), row: Int(cursor.viewport_y))
@@ -1098,26 +1164,33 @@ final class TerminalRenderer {
                 trail = nil
             }
 
+            // `cursor-rounded`: the corners rounded; a bar or underline is a capsule.
+            let radius: Float = cursorRounded && style != GHOSTTY_CURSOR_STYLE_BLOCK_HOLLOW
+                ? (style == GHOSTTY_CURSOR_STYLE_BLOCK ? min(width, ch) * 0.22 : thin / 2).rounded() : 0
+            func cursorRect(_ r: SIMD4<Float>) -> RectInstance {
+                RectInstance(rect: r, color: color,
+                             corners: radius > 0 ? RectInstance.corners(topLeft: radius, topRight: radius, bottomRight: radius, bottomLeft: radius) : 0)
+            }
             switch style {
             case GHOSTTY_CURSOR_STYLE_BLOCK:
-                scratchRects.append(RectInstance(rect: SIMD4(left, top, width, ch), color: color))
-                blockCell = (Int(cursor.viewport_y), Int(column))
-                // Redraw the glyph under the block in the background color (or
-                // `cursor-text`) so it stays legible.
-                if let i = row.glyphColumns.firstIndex(of: column) {
-                    var g = row.glyphs[i]
-                    if g.flags & 1 == 0 { g.color = (cursorText ?? colors.background).packed() }
-                    cursorGlyph = g
+                scratchRects.append(cursorRect(at))
+                if resting {
+                    blockCell = (Int(cursor.viewport_y), Int(column))
+                    // Redraw the glyph under the block in the background color (or
+                    // `cursor-text`) so it stays legible.
+                    if let i = row.glyphColumns.firstIndex(of: column) {
+                        var g = row.glyphs[i]
+                        if g.flags & 1 == 0 { g.color = (cursorText ?? colors.background).packed() }
+                        cursorGlyph = g
+                    }
                 }
-            case GHOSTTY_CURSOR_STYLE_BAR:
-                scratchRects.append(RectInstance(rect: SIMD4(left, top, thin, ch), color: color))
-            case GHOSTTY_CURSOR_STYLE_UNDERLINE:
-                scratchRects.append(RectInstance(rect: SIMD4(left, top + ch - thin, width, thin), color: color))
+            case GHOSTTY_CURSOR_STYLE_BAR, GHOSTTY_CURSOR_STYLE_UNDERLINE:
+                scratchRects.append(cursorRect(at))
             default:  // hollow block
-                scratchRects.append(RectInstance(rect: SIMD4(left, top, width, thin), color: color))
-                scratchRects.append(RectInstance(rect: SIMD4(left, top + ch - thin, width, thin), color: color))
-                scratchRects.append(RectInstance(rect: SIMD4(left, top, thin, ch), color: color))
-                scratchRects.append(RectInstance(rect: SIMD4(left + width - thin, top, thin, ch), color: color))
+                scratchRects.append(RectInstance(rect: SIMD4(at.x, at.y, at.z, thin), color: color))
+                scratchRects.append(RectInstance(rect: SIMD4(at.x, at.y + at.w - thin, at.z, thin), color: color))
+                scratchRects.append(RectInstance(rect: SIMD4(at.x, at.y, thin, at.w), color: color))
+                scratchRects.append(RectInstance(rect: SIMD4(at.x + at.z - thin, at.y, thin, at.w), color: color))
             }
         }
 
@@ -1628,6 +1701,16 @@ private protocol RowCellSource {
     var isWide: Bool { get }
     func firstCodepoint() -> UInt32
     func codepoints(_ buffer: UnsafeMutableBufferPointer<UInt32>)
+}
+
+private extension RowCellSource {
+    /// The palette entry the cell's foreground names (0–255), nil when it
+    /// has a color of its own or none (`bold-bright`).
+    func foregroundPaletteIndex() -> UInt8? {
+        var s = GhosttyStyle()
+        guard style(&s), s.fg_color.kind == GHOSTTY_STYLE_COLOR_PALETTE else { return nil }
+        return s.fg_color.value.palette
+    }
 }
 
 private struct StateRowCells: RowCellSource {

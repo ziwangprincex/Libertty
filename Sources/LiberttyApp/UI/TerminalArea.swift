@@ -288,6 +288,40 @@ final class TerminalAreaViewController: NSViewController {
     override func loadView() { view = area }
 }
 
+/// A session kept open with no tabs (`closing-last-tab = keep`): says so,
+/// and opens a tab when asked (⌘T works too).
+final class EmptySessionView: NSView {
+    var onNewTab: (() -> Void)?
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        let title = NSTextField(labelWithString: L10n.t("No tabs"))
+        title.font = .systemFont(ofSize: 17, weight: .semibold)
+        title.textColor = .labelColor
+        let detail = NSTextField(labelWithString: L10n.t("This session is open with no tabs."))
+        detail.font = .systemFont(ofSize: 12)
+        detail.textColor = .secondaryLabelColor
+        let button = NSButton(title: L10n.t("New Tab"), target: self, action: #selector(newTab))
+        button.bezelStyle = .rounded
+        button.toolTip = L10n.t("New Tab") + " (⌘T)"
+        let stack = NSStackView(views: [title, detail, button])
+        stack.orientation = .vertical
+        stack.alignment = .centerX
+        stack.spacing = 8
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.centerXAnchor.constraint(equalTo: centerXAnchor),
+            stack.centerYAnchor.constraint(equalTo: centerYAnchor),
+        ])
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    @objc private func newTab() { onNewTab?() }
+}
+
 /// Tern's "Find in scrollback" bar: the query, "k of n", older/newer, close.
 /// Return goes to the next (older) match, Shift-Return the newer one, Esc closes.
 final class FindBar: NSVisualEffectView, NSTextFieldDelegate {

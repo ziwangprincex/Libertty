@@ -591,6 +591,7 @@ final class CommandPalette: NSObject, NSTextFieldDelegate, NSTableViewDataSource
         command("Copy", .copyToClipboard, "doc.on.doc")
         command("Copy Output of Last Command", .copyCommandOutput, "text.append")
         command("Copy Pane ID", .copyPaneID, "doc.on.doc", keywords: "session id paste script")
+        command("Copy Session Link", .copySessionLink, "link", keywords: "url link share session")
         command("Copy Debug Info", .copyDebugInfo, "info.circle", keywords: "bug report diagnostics support version")
         command("Copy Mode", .toggleCopyMode, "character.cursor.ibeam")
         command("Hint Mode", .toggleHintMode, "character.textbox")
@@ -609,6 +610,7 @@ final class CommandPalette: NSObject, NSTextFieldDelegate, NSTableViewDataSource
         command("Export Text As…", .writeScrollbackFile("save"), "square.and.arrow.up")
         command("Open Scrollback in Tab", .writeScrollbackFile("open"), "doc.text")
         command("Paste", .pasteFromClipboard, "doc.on.clipboard")
+        command("Paste and Match Style", .pasteMatchingStyle, "doc.on.clipboard", keywords: "plain text")
         // Only where a terminal takes the paths (not a document, not read-only).
         if controller?.insertionPane != nil {
             command("Attach Files…", .insertFile, "doc.badge.plus", keywords: "insert file folder path")
@@ -1467,6 +1469,14 @@ final class CommandPalette: NSObject, NSTextFieldDelegate, NSTableViewDataSource
     }
     /// The row Return would run, as `shownRows` writes it; nil when none is
     /// picked (`--ui-probe`).
+    /// `client.list.next` / `client.list.previous` (Rex): move the highlight
+    /// of the open list — the command palette, or a prompt over it — to the
+    /// next or previous row, as ↓ and ↑ do. False when none is open.
+    static func moveSelection(_ delta: Int) -> Bool {
+        guard let open = current ?? prompts.last else { return false }
+        open.move(delta)
+        return true
+    }
     static var selectedRow: String? {
         guard let current = current ?? prompts.last, current.rows.indices.contains(current.table.selectedRow),
               case .item(let item) = current.rows[current.table.selectedRow] else { return nil }

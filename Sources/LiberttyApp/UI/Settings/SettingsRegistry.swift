@@ -213,6 +213,10 @@ enum SettingsRegistry {
             item(.interface, "Tabs", "Show tab icons", "tab-icons", .slider(0...5, step: 1, percent: false),
                  help: "How many of a tab's programs show as icons on it."),
             bool(.interface, "Tabs", "Use color for tab icons", "tab-icon-color"),
+            item(.interface, "Tabs", "Closing last tab", "closing-last-tab", .popup(options([
+                ("Close session", "close"), ("Keep session open", "keep"),
+            ])), help: "Close session ends it and its window; Keep session leaves it open with no tabs, a new one opening with ⌘T. Applies when the last tab's program exits too.",
+                 keywords: "last tab final empty session keep open exit destroy"),
             item(.interface, "Panes", "Pane style", "pane-style", .segmented(options([("Comfortable", "comfortable"), ("Compact", "compact")]))),
             item(.interface, "Panes", "Show pane headers", "pane-headers", .popup(options([("Never", "never"), ("In Splits", "split"), ("Always", "always")])),
                  help: "A pane's program, folder and size, with buttons to float, zoom and close it."),
@@ -247,6 +251,8 @@ enum SettingsRegistry {
             bool(.interface, "Launch", "Open windows at launch", "initial-window",
                  help: "Off: Libertty starts in the background, its sessions running on. The Dock icon, the menu bar or a hotkey brings last time's windows back.",
                  keywords: "startup login background hidden window"),
+            custom(.interface, "Launch", "Open at login", id: "open-at-login", keys: ["open-at-login"],
+                   help: "Open Libertty when you log in to this Mac.", keywords: "startup login launch autostart start"),
             item(.interface, "App Icon", "Show in the Dock and ⌘-Tab", "macos-hidden", .toggle(on: "never", off: "always"),
                  help: "Off: Libertty's icon shows in the menu bar instead, its menu the way back to the windows.",
                  keywords: "dock hide app switcher menu bar only accessory"),
@@ -310,6 +316,11 @@ enum SettingsRegistry {
             item(.terminal, "Colors", "Display P3 colors", "window-colorspace", .toggle(on: "display-p3", off: "srgb"),
                  help: "Reads the theme's and programs' colors as Display P3: more saturated on a wide-gamut screen.",
                  keywords: "colorspace color space wide gamut srgb p3"),
+            item(.terminal, "Colors", "Bold text uses bright colors", "bold-bright", .popup(options([
+                ("Off", "off"), ("Always", "always"), ("Light themes", "light"), ("Dark themes", "dark"),
+            ])), help: "Draw bold text in the theme's bright ANSI colors always, or for light or dark themes.",
+                 keywords: "bold bright bold-is-bright emphasis ansi bold-color"),
+            custom(.terminal, "Cursor", "Preview", id: "cursor-preview", keywords: "cursor preview shape thickness"),
             item(.terminal, "Cursor", "Cursor style", "cursor-style", .popup(options([
                 ("Block", "block"), ("Bar", "bar"), ("Underline", "underline"), ("Hollow Block", "block_hollow"),
             ]))),
@@ -320,6 +331,14 @@ enum SettingsRegistry {
             bool(.terminal, "Cursor", "Keep the cursor's style", "cursor-style-force",
                  help: "Programs can't change the cursor's shape, such as an editor's bar while you type.",
                  keywords: "force cursor shape decscusr"),
+            item(.terminal, "Cursor", "Thickness", "cursor-thickness", .stepper(0.5...3, step: 0.5, unit: "px"),
+                 help: "The cursor's stroke: a bar or underline's width, and a block's edge. 0.5 to 3 pixels.",
+                 keywords: "cursor thickness stroke width adjust-cursor-thickness"),
+            bool(.terminal, "Cursor", "Rounded cursor", "cursor-rounded",
+                 help: "Round the cursor's corners.", keywords: "cursor rounded corners radius capsule pill square"),
+            bool(.terminal, "Cursor", "Smooth cursor movement", "cursor-smooth",
+                 help: "Glide the cursor between cells instead of jumping. Off while Reduce Motion is on.",
+                 keywords: "cursor glide slide animate animation motion ease jump caret"),
             bool(.terminal, "Cursor", "Cursor trail", "cursor-trail",
                  help: "A short trail fades behind the cursor as it moves. Off while Reduce Motion is on.", keywords: "animation effect"),
             item(.terminal, "Cursor", "Trail style", "cursor-trail-style", .popup(options([
@@ -351,8 +370,10 @@ enum SettingsRegistry {
                    keywords: "clear history autocomplete"),
             item(.terminal, "Clipboard", "Programs may set the clipboard", "clipboard-write", .toggle(on: "allow", off: "deny"),
                  help: "OSC 52: vim, tmux and remote shells use it.", keywords: "osc 52 copy"),
-            item(.terminal, "Clipboard", "Programs may read the clipboard", "clipboard-read", .toggle(on: "allow", off: "deny"),
-                 help: "Off by default: anything you copied would be readable.", keywords: "osc 52 paste"),
+            item(.terminal, "Clipboard", "Programs may read the clipboard", "clipboard-read", .popup(options([
+                ("Ask first", "ask"), ("Always", "allow"), ("Never", "deny"),
+            ])), help: "Denied by default: anything you copied would be readable. Ask first prompts once per program; Always Allow then applies to all hosts.",
+                 keywords: "osc 52 paste allow ask deny"),
             item(.terminal, "Links", "Links that open other apps", "app-links", .popup(options([
                 ("Ask first", "ask"), ("Open them", "allow"), ("Never open them", "deny"),
             ])), help: "A program's link to another app (vscode:, slack:, zoommtg:). A link to a file that would run always asks.",
@@ -375,6 +396,11 @@ enum SettingsRegistry {
                 ("1 MB", "1000000"), ("10 MB", "10000000"), ("50 MB", "50000000"), ("100 MB", "100000000"), ("500 MB", "500000000"),
             ])), help: "History kept per terminal; 10 MB is about 10 000 lines of 120 columns.", keywords: "history lines"),
             bool(.terminal, "Shell", "Confirm before closing a running program", "confirm-close", keywords: "quit close ask"),
+            item(.terminal, "Shell", "Undo close time limit", "undo-timeout", .popup(options([
+                ("Off", "0"), ("5 seconds", "5"), ("15 seconds", "15"), ("30 seconds", "30"),
+                ("1 minute", "1m"), ("5 minutes", "5m"),
+            ])), help: "Closed programs keep running until the time is up, so Undo Close (⌘Z) can bring them back. Off ends them at once.",
+                 keywords: "undo close reopen restore closed tab pane session bring back timeout"),
         ]
 
         // Shortcuts: one recorder per action, then the keys that work from any app.
@@ -476,6 +502,9 @@ enum SettingsRegistry {
                  keywords: "ssh agent keys identityagent ssh-auth-sock 1password secretive bitwarden yubikey gpg"),
             item(.remoteHosts, "Keys", "Agent socket", "ssh-agent-socket", .text(placeholder: "~/.ssh/agent.sock"),
                  help: "Where the custom agent listens.", keywords: "ssh agent socket path identityagent"),
+            item(.remoteHosts, "Proxy", "SSH proxy", "ssh-proxy", .text(placeholder: "socks5://host:port or http://user:pass@host:port"),
+                 help: "Libertty's ssh connections to remote hosts go through this proxy. Your own ssh outside Libertty is not changed.",
+                 keywords: "proxy socks5 http connect socks ssh tunnel"),
         ]
 
         // Advanced (Rex's Developer)
@@ -577,6 +606,8 @@ enum SettingsShortcuts {
             e("Command Palette…", "toggle_command_palette"), e("Settings…", "open_settings"), e("Open Config File", "open_config"),
             e("Reload Configuration", "reload_config"), e("Theme Editor…", "open_theme_editor"),
             e("Connect to Host…", "connect_to_host"), e("Quick Terminal", "toggle_quick_terminal"),
+            e("Show Key Hints", "show_key_hints"), e("Select Next List Item", "list_next"),
+            e("Select Previous List Item", "list_previous"),
             e("Secure Keyboard Entry", "toggle_secure_input"), e("Copy Debug Info", "copy_debug_info"), e("Quit Libertty", "quit"),
         ]),
         Group(title: "Tabs", actions: [
@@ -594,6 +625,7 @@ enum SettingsShortcuts {
             e("Split Right", "new_split:right"), e("Split Left", "new_split:left"), e("Split Down", "new_split:down"),
             e("Split Up", "new_split:up"), e("Split Best Fit", "new_split:auto"), e("Close", "close_surface"),
             e("Close Other Panes", "close_other_panes"), e("Copy Pane ID", "copy_pane_id"),
+            e("Copy Session Link", "copy_session_link"),
             e("Select Previous Split", "goto_split:previous"), e("Select Next Split", "goto_split:next"),
             e("Select Split Above", "goto_split:up"), e("Select Split Below", "goto_split:down"),
             e("Select Split Left", "goto_split:left"), e("Select Split Right", "goto_split:right"),
@@ -613,7 +645,8 @@ enum SettingsShortcuts {
             e("Bring Back Closed Pane", "undo"), e("Close It Again", "redo"),
         ]),
         Group(title: "Text", actions: [
-            e("Copy", "copy_to_clipboard"), e("Paste", "paste_from_clipboard"), e("Select All", "select_all"),
+            e("Copy", "copy_to_clipboard"), e("Paste", "paste_from_clipboard"),
+            e("Paste and Match Style", "paste_matching_style"), e("Select All", "select_all"),
             e("Attach Files…", "insert_file"), e("Attach from Photos…", "insert_photo"),
             e("Clear Screen", "clear_screen"), e("Copy Output of Last Command", "copy_command_output"),
             e("Reset Input Modes", "reset_input_modes"),

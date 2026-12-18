@@ -15,7 +15,7 @@ struct DebugInfoTests {
         c.workingDirectory = "/Users/someone/secret project"
         c.command = "op secret-tool"
         c.keybinds = ["cmd+b=new_tab", "cmd+j=new_window"]
-        c.clipboardRead = true
+        c.clipboardRead = .allow
         let lines = DebugInfo.settingsLines(c)
         #expect(lines.contains("font-size = 15"))
         #expect(lines.contains("clipboard-read = allow"))

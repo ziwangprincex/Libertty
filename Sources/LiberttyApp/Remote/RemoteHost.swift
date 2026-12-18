@@ -132,6 +132,10 @@ final class RemoteHost: @unchecked Sendable {
         var o = ["-T", "-o", "ControlMaster=auto", "-o", "ControlPath=\(controlPath)", "-o", "ControlPersist=60",
                  "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3", "-o", "ConnectTimeout=20"]
         o += hostOptions
+        // Rex's SSH proxy: every connection to a host goes through it.
+        if let proxy = SSHProxy.current, let exe = Bundle.main.executablePath {
+            o += ["-o", "ProxyCommand=\(proxy.proxyCommand(executable: exe))"]
+        }
         // Tests point ssh at their own configuration.
         if let config = ProcessInfo.processInfo.environment["LIBERTTY_SSH_CONFIG"], !config.isEmpty { o = ["-F", config] + o }
         return o

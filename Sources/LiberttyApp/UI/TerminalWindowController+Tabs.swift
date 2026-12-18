@@ -356,8 +356,11 @@ extension TerminalWindowController {
                 self?.removeTab(tab, undoable: undoable, unsavedAsked: true)
             }
         }
-        // Documents ride along with terminals: the last terminal tab closes the window.
-        guard tabs.contains(where: { $0 !== tab && $0.isTerminal }) else {
+        // Documents ride along with terminals: the last terminal tab closes the
+        // window — or, with Closing Last Tab ▸ Keep session open, leaves the
+        // session open with no tabs (the workspace stays until ⌘T).
+        let keeping = config.closingLastTab == .keep
+        guard keeping || tabs.contains(where: { $0 !== tab && $0.isTerminal }) else {
             // Its workspace ends with it, when the window has others.
             if workspaces.count > 1 { return endWorkspace(workspaces[activeWorkspace].id, undoable: undoable) }
             // Its documents and its programs were asked about (closing the
@@ -384,7 +387,11 @@ extension TerminalWindowController {
         let next = tab === selectedTab ? SidebarGroups.successor(of: i, in: tabOrderAsListed).map { tabs[$0] } : nil
         tabs.remove(at: i)
         if tab === terminalTab, let other = tabs.last(where: \.isTerminal) { terminalTab = other }
-        if tab === selectedTab { select(next ?? tabs[min(i, tabs.count - 1)]) } else { updateSidebar() }
+        if tab === selectedTab {
+            if let next { select(next) }
+            else if let other = tabs.first { select(other) }
+            else { keepEmptySession(tab) }
+        } else { updateSidebar() }
         tab.content.removeFromSuperview()
         tab.everyPane.forEach { PictureInPicture.paneClosed($0) }
         documentsClosed(documents(in: [tab]))
@@ -400,9 +407,24 @@ extension TerminalWindowController {
             if let w = self.workspaces.firstIndex(where: { $0.id == home }) { self.switchWorkspace(to: w) }
             self.tabs.insert(tab, at: min(i, self.tabs.count))
             self.select(tab, read: false)
+            if self.selectedTab === tab { self.updateSidebar(force: true) }
             // Programs that ended meanwhile take their panes with them.
             self.clearExited(in: tab)
             return { [weak self] in self?.removeTab(tab) }
         }, expire: { ending.forEach { $0.session.terminate() } })
+    }
+
+    /// Rex's Closing Last Tab ▸ Keep session open: the last tab went and the
+    /// workspace stays, open with no tabs, until ⌘T or the button opens one.
+    /// The tab that left stays the controller's stand-in for the focused
+    /// terminal (its size and folder) until the new tab takes its place.
+    private func keepEmptySession(_ tab: TerminalTab) {
+        selectedTab = tab
+        if tab.isTerminal { terminalTab = tab }
+        area.show(emptySessionView)
+        window?.makeFirstResponder(nil)
+        updateDimming()
+        updateTitle()
+        updateSidebar(force: true)
     }
 }

@@ -53,6 +53,7 @@ enum ActionDispatcher {
             if doc.isEditing { doc.leaveEditor() } else { doc.setEditing(true) }
         case .copyToClipboard: view?.copy(nil)
         case .pasteFromClipboard: view?.paste(nil)
+        case .pasteMatchingStyle: view?.pasteMatchingStyle(nil)
         case .insertFile, .insertPhoto:
             // The terminal that has the keyboard, taking input: not a
             // document, not a read-only pane.
@@ -170,6 +171,10 @@ enum ActionDispatcher {
             board.clearContents()
             board.setString(id, forType: .string)
         case .copyDebugInfo: DebugInfo.copy()
+        case .copySessionLink: controller?.copySessionLink(of: view)
+        case .showKeyHints: view?.showKeyHints()
+        case .listNext: CommandPalette.moveSelection(1)
+        case .listPrevious: CommandPalette.moveSelection(-1)
         case .toggleCopyMode:
             guard let view else { return false }
             view.toggleCopyMode()

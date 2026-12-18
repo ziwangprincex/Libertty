@@ -2398,6 +2398,21 @@ final class TerminalView: NSView, NSTextInputClient, NSMenuItemValidation, Pendi
         }
     }
 
+    /// Edit ▸ Paste and Match Style (⌥⇧⌘V): the clipboard as plain text only,
+    /// whatever styling or files it carries; pasted as Paste pastes it.
+    @objc func pasteMatchingStyle(_ sender: Any?) {
+        guard !isReadOnly, let text = NSPasteboard.general.string(forType: .string), !text.isEmpty else { return }
+        if copyMode != nil { endCopyMode() }
+        if hintsActive { endHintMode() }
+        switch session.paste(text, allowUnsafe: false) {
+        case .needsConfirmation: confirmUnsafePaste(text)
+        case .pasted:
+            session.hasUnsentTyping = true
+            setNeedsRender()
+        case .nothing: break
+        }
+    }
+
     private func confirmUnsafePaste(_ text: String) {
         guard let window else { return }
         let alert = NSAlert()
@@ -2427,6 +2442,9 @@ final class TerminalView: NSView, NSTextInputClient, NSMenuItemValidation, Pendi
         }
         if item.action == #selector(paste(_:)) {
             return PasteContent.canPaste(.general)
+        }
+        if item.action == #selector(pasteMatchingStyle(_:)) {
+            return !isReadOnly && !(NSPasteboard.general.string(forType: .string) ?? "").isEmpty
         }
         if item.action == #selector(copy(_:)) {
             return session.selectedText() != nil

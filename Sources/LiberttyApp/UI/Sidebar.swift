@@ -2609,6 +2609,9 @@ final class FileTreeView: NSScrollView, NSOutlineViewDataSource, NSOutlineViewDe
             }
             add("Open with Default App", #selector(openItem(_:)))
         }
+        if Self.isSymlink(node.url) {
+            add("Show Original in Finder", #selector(showOriginal(_:)))
+        }
         add("Reveal in Finder", #selector(reveal(_:)))
         menu.addItem(.separator())
         // In this folder, or the file's.
@@ -2616,6 +2619,7 @@ final class FileTreeView: NSScrollView, NSOutlineViewDataSource, NSOutlineViewDe
         add("New Folder…", #selector(newFolder(_:)))
         menu.addItem(.separator())
         add("Copy Path", #selector(copyPath(_:)))
+        add("Copy Relative Path", #selector(copyRelativePath(_:)))
         add("Insert Path in Terminal", #selector(insertPath(_:)))
         menu.addItem(.separator())
         add("Rename", #selector(renameItem(_:)))
@@ -2638,6 +2642,30 @@ final class FileTreeView: NSScrollView, NSOutlineViewDataSource, NSOutlineViewDe
         guard let node = target else { return }
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(node.url.path, forType: .string)
+    }
+
+    /// Rex's Copy Relative Path: the file's path from the folder the sidebar
+    /// shows (its name alone when it's elsewhere).
+    @objc private func copyRelativePath(_ sender: Any?) {
+        guard let node = target else { return }
+        let path = node.url.standardizedFileURL.path
+        var relative = node.url.lastPathComponent
+        if let root = rootPath.map({ URL(fileURLWithPath: $0).standardizedFileURL.path }) {
+            let base = root.hasSuffix("/") ? root : root + "/"
+            if path.hasPrefix(base) { relative = String(path.dropFirst(base.count)) }
+        }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(relative, forType: .string)
+    }
+
+    static func isSymlink(_ url: URL) -> Bool {
+        (try? url.resourceValues(forKeys: [.isSymbolicLinkKey]))?.isSymbolicLink == true
+    }
+
+    /// Rex's Show Original in Finder: where a link leads, selected in Finder.
+    @objc private func showOriginal(_ sender: Any?) {
+        guard let node = target, let resolved = node.url.resolvingSymlinksInPath() as URL? else { return }
+        NSWorkspace.shared.activateFileViewerSelecting([resolved])
     }
 
     // MARK: Changing files (Kero's Files): FileOperations, each undoable

@@ -19,15 +19,17 @@ final class HostChip {
     var view: NSView { button }
 
     init() {
-        button = NSButton(frame: NSRect(x: 0, y: 0, width: 120, height: 24))
-        button.bezelStyle = .texturedRounded
-        button.imagePosition = .imageLeading
-        button.font = Typeface.ui(11, .medium)
-        button.target = self
-        button.action = #selector(showInfo(_:))
-        button.toolTip = "This Mac"
+        let chip = HostChipButton(frame: NSRect(x: 0, y: 0, width: 120, height: 24))
+        button = chip
+        chip.bezelStyle = .texturedRounded
+        chip.imagePosition = .imageLeading
+        chip.font = Typeface.ui(11, .medium)
+        chip.target = self
+        chip.action = #selector(showInfo(_:))
+        chip.toolTip = "This Mac"
         popover.behavior = .transient
         refresh(host: nil, linkUp: true)
+        chip.menuBuilder = { [weak self] in self?.connectionMenu() ?? NSMenu() }
     }
 
     @available(*, unavailable)
@@ -55,13 +57,36 @@ final class HostChip {
         shown?.show(linkUp: linkUp)
     }
 
-    @objc private func showInfo(_ sender: Any?) {
+    @objc private func showInfo(_ sender: Any?) { showAbout() }
+
+    /// About This Connection: the chip's popover, the machine's facts and
+    /// its session server.
+    private func showAbout() {
         let info = InfoViewController(host: host, linkUp: linkUp, server: server)
+        info.onShowOtherHosts = { [weak self] in
+            self?.popover.performClose(nil)
+            MainActor.assumeIsolated { ConnectPanel.shared.show() }
+        }
         shown = info
         popover.contentViewController = info
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .maxY)
         askServer()
     }
+
+    /// The chip's right-click menu: Rex's About This Connection, and for a
+    /// host's window Show Other Remote Hosts.
+    private func connectionMenu() -> NSMenu {
+        let menu = NSMenu()
+        let about = menu.addItem(withTitle: L10n.t("About This Connection"), action: #selector(showInfo(_:)), keyEquivalent: "")
+        about.target = self
+        if host != nil {
+            let other = menu.addItem(withTitle: L10n.t("Show Other Remote Hosts"), action: #selector(showOtherHosts(_:)), keyEquivalent: "")
+            other.target = self
+        }
+        return menu
+    }
+
+    @objc private func showOtherHosts(_ sender: Any?) { MainActor.assumeIsolated { ConnectPanel.shared.show() } }
 
     /// Who serves the sessions: liberttyd's protocol and build, on the
     /// machine the window runs on. Asked off the main thread.
@@ -142,8 +167,16 @@ final class HostChip {
     ]}
 }
 
+/// The chip's right-click menu (NSView asks it when the chip is right-clicked).
+private final class HostChipButton: NSButton {
+    var menuBuilder: (() -> NSMenu)?
+
+    override func menu(for event: NSEvent) -> NSMenu? { menuBuilder?() ?? super.menu(for: event) }
+}
+
 /// The chip's popover: the machine's facts, and its session server.
 private final class InfoViewController: NSViewController {
+    var onShowOtherHosts: (() -> Void)?
     private let host: RemoteHost?
     private var linkUp: Bool
     private var server: String?
@@ -185,9 +218,17 @@ private final class InfoViewController: NSViewController {
         stack.addArrangedSubview(server)
         serverLabel = server
 
+        if host != nil {
+            let other = NSButton(title: L10n.t("Show Other Remote Hosts"), target: self, action: #selector(showOtherHosts(_:)))
+            other.bezelStyle = .rounded
+            stack.addArrangedSubview(other)
+        }
+
         view = stack
         show(linkUp: linkUp)
     }
+
+    @objc private func showOtherHosts(_ sender: Any?) { onShowOtherHosts?() }
 
     func show(linkUp: Bool) {
         self.linkUp = linkUp

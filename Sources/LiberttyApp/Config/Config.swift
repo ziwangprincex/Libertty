@@ -7,6 +7,15 @@ import LiberttyCore
 /// `config-file` may repeat.
 struct Config: Equatable {
     enum CursorStyle: String, CaseIterable { case block, bar, underline, block_hollow }
+    /// Rex's Bold Text Uses Bright Colors: bold text in the theme's bright
+    /// ANSI colors always, or for light or dark themes (off: never).
+    enum BoldBright: String, CaseIterable { case off, always, light, dark }
+    /// Rex's Closing Last Tab: close the session when its last tab closes,
+    /// or keep it open with no tabs (when its program exits too).
+    enum ClosingLastTab: String, CaseIterable { case close, keep }
+    /// OSC 52: what a program reading the clipboard does: allow, ask once
+    /// per program, or deny.
+    enum ClipboardRead: String, CaseIterable { case allow, ask, deny }
     enum OptionAsAlt: String, CaseIterable { case `false`, `true`, left, right }
     enum SaveState: String, CaseIterable { case `default`, never, always }
     /// A program's link to another app (vscode:, slack:, zoommtg:…): ask
@@ -371,6 +380,22 @@ struct Config: Equatable {
     var cursorBlinkInterval = 600
     /// `cursor-style` whatever shape a program asks for (DECSCUSR) — Rex's Force Cursor Style.
     var cursorStyleForce = false
+    /// Rex's Cursor Thickness: 0.5 to 3 pixels — a bar or underline cursor's
+    /// width, and a block's edge (a hollow block's too).
+    var cursorThickness: Double = 1.5
+    /// Rex's Rounded Cursor: round the cursor's corners.
+    var cursorRounded = false
+    /// Rex's Smooth Cursor Movement: glide the cursor between cells instead
+    /// of jumping. Off while Reduce Motion is on.
+    var cursorSmooth = false
+    /// Rex's Bold Text Uses Bright Colors: bold text in the theme's bright
+    /// ANSI colors always, or for light or dark themes.
+    var boldBright = BoldBright.off
+    /// Rex's Closing Last Tab: close the session (its window) when its last
+    /// tab closes, or keep it open with no tabs.
+    var closingLastTab = ClosingLastTab.close
+    /// Rex's Open at Login: start Libertty when you log in to this Mac.
+    var openAtLogin = false
     /// The selection drawn with rounded corners, its steps' inner corners too (Rex's).
     var selectionRoundCorners = true
     /// A light sweeps across the selection as it's copied (Rex's Play Animation on Copy).
@@ -410,9 +435,12 @@ struct Config: Equatable {
     var sshAgent = "system"
     /// The socket of the agent `ssh-agent = custom` means.
     var sshAgentSocket = ""
+    /// The proxy Libertty's ssh connections go through: socks5://host:port
+    /// or http://[user:pass@]host:port (empty: none).
+    var sshProxy = ""
     /// OSC 52: programs (vim over ssh, tmux) setting / reading the clipboard.
     var clipboardWrite = true
-    var clipboardRead = false
+    var clipboardRead = ClipboardRead.deny
     var appLinks = AppLinks.ask
     /// Secure Keyboard Entry by itself while the pane with the keyboard reads
     /// a password (Otty's Auto Secure Input).
@@ -634,6 +662,12 @@ struct Config: Equatable {
         ("cursor-trail-style", "What cursor-trail draws when the cursor jumps: fade (copies of the cursor fading behind it, the default), smear (the cursor stretches to its new place), comet (a tapering tail), ripple (its outline grows and fades where it lands) or rainbow (a tail in every color)."),
         ("cursor-blink-interval", "How long the blinking cursor stays on, and off: 100 to 2000 milliseconds (default 600; 1000 is slow, 350 fast)."),
         ("cursor-style-force", "Always draw cursor-style: programs asking for another shape (an editor's bar in insert mode, DECSCUSR) are ignored. Whether the cursor blinks is still theirs to say."),
+        ("cursor-thickness", "The cursor's stroke in pixels, 0.5 to 3 (default 1.5): the width of a bar or underline cursor, and the edge of a block or hollow cursor (Rex's Cursor Thickness)."),
+        ("cursor-rounded", "Draw the cursor with rounded corners (Rex's Rounded Cursor); off, square."),
+        ("cursor-smooth", "Glide the cursor from cell to cell instead of jumping (Rex's Smooth Cursor Movement). Off while Reduce Motion is on."),
+        ("bold-bright", "off (default), always, light or dark: draw bold text in the theme's bright ANSI colors always, or only for light or dark themes (Rex's Bold Text Uses Bright Colors)."),
+        ("closing-last-tab", "close (default) or keep: what closing a session's last tab does. close ends the session and its window; keep leaves it open with no tabs, a new one opening with ⌘T or the New Tab button. Applies when the last tab's program exits too (Rex's Closing Last Tab)."),
+        ("open-at-login", "Open Libertty when you log in to this Mac (Rex's Open at Login). macOS adds it to Login Items; turning it off removes it. Not available in development builds."),
         ("selection-round-corners", "Round the selection's corners, its inner corners too where a selection across lines steps in or out (default true)."),
         ("copy-shine", "A light sweeps across the selection as it's copied, so you see the copy happen (default true). Off while Reduce Motion is on."),
         ("bell-features", "What the bell (BEL) does, comma-separated, no- turns one off: system (the alert sound), attention (bounce the Dock icon), title (🔔 in the tab title until you look), border (flash the pane's edge). Default attention,title."),
@@ -649,8 +683,9 @@ struct Config: Equatable {
         ("ssh-terminfo", "The first time you ssh to a host (to log in, not to run a command), install xterm-ghostty's terminfo there (~/.terminfo, by the host's own tic) and keep TERM=xterm-ghostty for it after (needs shell integration). Off by default; libertty +terminfo setup HOST does it for one host."),
         ("ssh-agent", "Which SSH agent ssh asks for keys when Libertty connects to a host: system (default; ssh's own choice, which honours IdentityAgent in ~/.ssh/config), 1password, secretive, bitwarden, yubikey, gpg, custom (with ssh-agent-socket), or the path of an agent's socket. An IdentityAgent set for a host in ~/.ssh/config always wins."),
         ("ssh-agent-socket", "The socket of the agent ssh-agent = custom means, e.g. ~/.ssh/agent.sock."),
+        ("ssh-proxy", "A proxy for Libertty's ssh connections to remote hosts: socks5://host:port, or http://host:port (http://user:pass@host:port for Basic authentication). ssh carries each connection through it with ProxyCommand; your own ssh outside Libertty is not changed (Rex's SSH proxy)."),
         ("clipboard-write", "allow or deny programs setting the clipboard (OSC 52; vim, tmux and remote shells use it)."),
-        ("clipboard-read", "allow or deny programs reading the clipboard (OSC 52). Denied by default: anything you copied would be readable."),
+        ("clipboard-read", "allow, ask or deny programs reading the clipboard (OSC 52). Denied by default: anything you copied would be readable. ask: a prompt once per program, with Allow and Always Allow (for the program until Libertty quits); a program in a remote host's pane asks there too, and Always Allow applies to all hosts."),
         ("app-links", "What ⌘-clicking a program's link to another app does — a scheme other than http, https, mailto or ftp (vscode:, slack:, zoommtg:): ask (default) first, allow (open it at once) or deny (never open it). A link to a file that would run (an app, a script, an installer) asks whatever this says."),
         ("secure-input-on-password", "Turn on Secure Keyboard Entry while the pane you type in reads a password (sudo, ssh, read -s), and off again after: other apps can't read the keys you type there. On by default."),
         ("window-save-state", "default, never or always: reopen the windows, tabs and splits you had. With session-persistence the programs come back as they were; without, a new shell starts in each pane's last directory."),
@@ -775,6 +810,7 @@ struct Config: Equatable {
         case "ssh-terminfo": return [String(sshTerminfo)]
         case "ssh-agent": return [sshAgent]
         case "ssh-agent-socket": return [sshAgentSocket]
+        case "ssh-proxy": return [sshProxy]
         case "cursor-style-blink": return [cursorStyleBlink.map(String.init) ?? ""]
         case "undo-timeout": return [num(undoTimeout) + "s"]
         case "wait-after-command": return [String(waitAfterCommand)]
@@ -805,6 +841,12 @@ struct Config: Equatable {
         case "cursor-trail-style": return [cursorTrailStyle.rawValue]
         case "cursor-blink-interval": return [String(cursorBlinkInterval)]
         case "cursor-style-force": return [String(cursorStyleForce)]
+        case "cursor-thickness": return [num(cursorThickness)]
+        case "cursor-rounded": return [String(cursorRounded)]
+        case "cursor-smooth": return [String(cursorSmooth)]
+        case "bold-bright": return [boldBright.rawValue]
+        case "closing-last-tab": return [closingLastTab.rawValue]
+        case "open-at-login": return [String(openAtLogin)]
         case "selection-round-corners": return [String(selectionRoundCorners)]
         case "copy-shine": return [String(copyShine)]
         case "bell-features": return [["system", "attention", "title", "border"].filter(bellFeatures.contains).joined(separator: ",")]
@@ -816,7 +858,7 @@ struct Config: Equatable {
         case "quick-terminal-size": return [num(quickTerminalSize)]
         case "quick-terminal-autohide": return [String(quickTerminalAutohide)]
         case "clipboard-write": return [clipboardWrite ? "allow" : "deny"]
-        case "clipboard-read": return [clipboardRead ? "allow" : "deny"]
+        case "clipboard-read": return [clipboardRead.rawValue]
         case "app-links": return [appLinks.rawValue]
         case "secure-input-on-password": return [String(secureInputOnPassword)]
         case "config-file": return []
@@ -1272,6 +1314,10 @@ struct Config: Equatable {
         case "ssh-agent-socket":
             if reset { sshAgentSocket = defaults.sshAgentSocket; return nil }
             sshAgentSocket = (v as NSString).expandingTildeInPath
+        case "ssh-proxy":
+            if reset { sshProxy = defaults.sshProxy; return nil }
+            if !v.isEmpty, SSHProxy.parse(v) == nil { return "a proxy address: socks5://host:port or http://user:pass@host:port" }
+            sshProxy = v
         case "cursor-style-blink":
             if reset { cursorStyleBlink = nil; return nil }
             guard let x = bool() else { return "true, false or empty" }; cursorStyleBlink = x
@@ -1374,6 +1420,32 @@ struct Config: Equatable {
         case "cursor-style-force":
             if reset { cursorStyleForce = defaults.cursorStyleForce; return nil }
             guard let x = bool() else { return "true or false" }; cursorStyleForce = x
+        case "cursor-thickness":
+            if reset { cursorThickness = defaults.cursorThickness; return nil }
+            var text = v
+            if text.hasSuffix("px") { text.removeLast(2) }
+            guard let x = Double(text), x.isFinite, (0.5...3).contains(x) else { return "pixels from 0.5 to 3" }
+            cursorThickness = x
+        case "cursor-rounded":
+            if reset { cursorRounded = defaults.cursorRounded; return nil }
+            guard let x = bool() else { return "true or false" }; cursorRounded = x
+        case "cursor-smooth":
+            if reset { cursorSmooth = defaults.cursorSmooth; return nil }
+            guard let x = bool() else { return "true or false" }; cursorSmooth = x
+        case "bold-bright":
+            if reset { boldBright = defaults.boldBright; return nil }
+            guard let x = BoldBright(rawValue: v.lowercased()) else { return "off, always, light or dark" }
+            boldBright = x
+        case "closing-last-tab":
+            if reset { closingLastTab = defaults.closingLastTab; return nil }
+            switch v.lowercased() {
+            case "close", "close-session": closingLastTab = .close
+            case "keep", "keep-session": closingLastTab = .keep
+            default: return "close or keep"
+            }
+        case "open-at-login":
+            if reset { openAtLogin = defaults.openAtLogin; return nil }
+            guard let x = bool() else { return "true or false" }; openAtLogin = x
         case "selection-round-corners":
             if reset { selectionRoundCorners = defaults.selectionRoundCorners; return nil }
             guard let x = bool() else { return "true or false" }; selectionRoundCorners = x
@@ -1423,14 +1495,14 @@ struct Config: Equatable {
         case "quick-terminal-autohide":
             if reset { quickTerminalAutohide = defaults.quickTerminalAutohide; return nil }
             guard let x = bool() else { return "true or false" }; quickTerminalAutohide = x
-        case "clipboard-write", "clipboard-read":
-            let isWrite = key == "clipboard-write"
-            if reset {
-                if isWrite { clipboardWrite = defaults.clipboardWrite } else { clipboardRead = defaults.clipboardRead }
-                return nil
-            }
+        case "clipboard-write":
+            if reset { clipboardWrite = defaults.clipboardWrite; return nil }
             guard ["allow", "deny"].contains(v) else { return "allow or deny" }
-            if isWrite { clipboardWrite = v == "allow" } else { clipboardRead = v == "allow" }
+            clipboardWrite = v == "allow"
+        case "clipboard-read":
+            if reset { clipboardRead = defaults.clipboardRead; return nil }
+            guard let x = ClipboardRead(rawValue: v) else { return "allow, ask or deny" }
+            clipboardRead = x
         case "app-links":
             if reset { appLinks = defaults.appLinks; return nil }
             guard let x = AppLinks(rawValue: v) else { return "ask, allow or deny" }; appLinks = x
@@ -1661,6 +1733,7 @@ final class ConfigStore {
         savedConfig = parsed
         config = previewed(parsed)
         SSHAgent.keep(config)
+        SSHProxy.keep(config)
         keybinds = parsed.keybindTable
         notify()
     }
@@ -1675,6 +1748,7 @@ final class ConfigStore {
         guard next != config else { return }
         config = next
         SSHAgent.keep(config)
+        SSHProxy.keep(config)
         notify()
     }
 
@@ -1687,6 +1761,7 @@ final class ConfigStore {
         guard config != savedConfig else { return }
         config = savedConfig
         SSHAgent.keep(config)
+        SSHProxy.keep(config)
         notify()
     }
 

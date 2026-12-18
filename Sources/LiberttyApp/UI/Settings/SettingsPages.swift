@@ -496,6 +496,8 @@ struct CustomRow: View {
             }
         case "font-preview":
             FontPreview(config: model.config)
+        case "cursor-preview":
+            CursorPreview(config: model.config)
         case "font-family":
             FontRow(model: model, item: item)
         case "font-style", "font-style-bold", "font-style-italic", "font-style-bold-italic":
@@ -513,6 +515,8 @@ struct CustomRow: View {
             } label: {
                 RowLabel(model: model, item: item)
             }
+        case "open-at-login":
+            LoginItemRow(model: model, item: item)
         case "config-file":
             ConfigFileRows(model: model, item: item)
         case "theme-import":
@@ -543,6 +547,46 @@ struct CustomRow: View {
                 EmptyView()
             }
         }
+    }
+}
+
+/// Rex's Open at Login: a switch that registers Libertty with macOS's Login
+/// Items, and, when macOS waits for the user to allow it, the way there.
+struct LoginItemRow: View {
+    @ObservedObject var model: SettingsModel
+    let item: SettingsItem
+    @ViewState private var problem: String?
+    @ViewState private var status = LoginItem.status
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Toggle(isOn: Binding(get: { model.config.openAtLogin }, set: set)) {
+                RowLabel(model: model, item: item)
+            }
+            .toggleStyle(.switch)
+            .disabled(!LoginItem.available)
+            if !LoginItem.available {
+                Text(L10n.t("Not available in development builds."))
+                    .font(.system(size: 11)).foregroundStyle(.secondary)
+            } else if let problem {
+                Text(problem).font(.system(size: 11)).foregroundStyle(.red)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else if model.config.openAtLogin && status == .requiresApproval {
+                HStack(spacing: 8) {
+                    Text(L10n.t("Allow Libertty in Login Items to finish."))
+                        .font(.system(size: 11)).foregroundStyle(.secondary)
+                    Button(L10n.t("Open Login Items")) { LoginItem.openLoginItems() }
+                        .controlSize(.small)
+                }
+            }
+        }
+        .onAppear { status = LoginItem.status }
+    }
+
+    private func set(_ on: Bool) {
+        guard model.write("open-at-login", on ? "true" : "false", item: item.id) else { return }
+        problem = LoginItem.set(on)
+        status = LoginItem.status
     }
 }
 
@@ -832,6 +876,52 @@ struct FontPreview: View {
         .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.primary.opacity(0.12)))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(L10n.t("Typography preview: regular, bold, and italic terminal text."))
+    }
+}
+
+/// Rex's cursor preview (Terminal ▸ Cursor): the cursor as these settings
+/// draw it — its shape, thickness and corners — after a line of text, in
+/// the theme's colors.
+struct CursorPreview: View {
+    let config: Config
+
+    var body: some View {
+        let theme = config.resolvedTheme
+        let thickness = max(1, CGFloat(config.cursorThickness))
+        HStack(spacing: 2) {
+            Text("~/libertty $ ls").font(Font(SettingsFonts.font(config.fontFamily, 13)))
+                .foregroundStyle(Color(theme.foreground.nsColor))
+            cursorView(Color(theme.cursor.nsColor), thickness: thickness)
+        }
+        .padding(.horizontal, 12)
+        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color(theme.background.nsColor)))
+        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.primary.opacity(0.12)))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(L10n.t("Cursor preview"))
+    }
+
+    @ViewBuilder private func cursorView(_ color: Color, thickness: CGFloat) -> some View {
+        let cell = CGSize(width: 8, height: 17)
+        let radius: CGFloat = config.cursorRounded ? min(cell.width, cell.height) * 0.22 : 0
+        switch config.cursorStyle {
+        case .block:
+            RoundedRectangle(cornerRadius: radius, style: .continuous).fill(color).frame(width: cell.width, height: cell.height)
+        case .bar:
+            RoundedRectangle(cornerRadius: config.cursorRounded ? thickness / 2 : 0, style: .continuous)
+                .fill(color).frame(width: min(thickness, cell.width), height: cell.height)
+        case .underline:
+            VStack(spacing: 0) {
+                Spacer(minLength: 0)
+                RoundedRectangle(cornerRadius: config.cursorRounded ? thickness / 2 : 0, style: .continuous)
+                    .fill(color).frame(width: cell.width, height: min(thickness, cell.height))
+            }
+            .frame(width: cell.width, height: cell.height)
+        case .block_hollow:
+            RoundedRectangle(cornerRadius: radius, style: .continuous)
+                .strokeBorder(color, lineWidth: min(thickness, min(cell.width, cell.height) / 2))
+                .frame(width: cell.width, height: cell.height)
+        }
     }
 }
 
@@ -1372,6 +1462,8 @@ struct RemoteHostsPage: View {
     @ViewState private var forwards: [PortForward] = []
     /// Those closed a moment ago, each with its Undo (ForwardClosing).
     @ViewState private var closedForwards: [PortForward] = []
+    /// What the forwards list shows (Rex's Filter forwards).
+    @ViewState private var forwardFilter = ""
 
     var body: some View {
         Form {
@@ -1421,14 +1513,35 @@ struct RemoteHostsPage: View {
             }
             if !forwards.isEmpty || !closedForwards.isEmpty {
                 Section {
-                    ForEach(forwards, id: \.id) { forward in
+                    if !forwards.isEmpty {
+                        TextField(text: $forwardFilter, prompt: Text(L10n.t("Filter forwards"))) {
+                            Text(L10n.t("Filter forwards"))
+                        }
+                        .textFieldStyle(.roundedBorder)
+                    }
+                    ForEach(matchingForwards, id: \.id) { forward in
                         ForwardRow(forward: forward)
                     }
-                    ForEach(closedForwards, id: \.id) { forward in
+                    ForEach(matchingClosedForwards, id: \.id) { forward in
                         ClosedForwardRow(forward: forward)
                     }
+                    if !forwards.isEmpty, matchingForwards.isEmpty, matchingClosedForwards.isEmpty {
+                        Text(L10n.t("No matching port forwards"))
+                            .foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity, alignment: .center)
+                            .padding(.vertical, 8)
+                    }
                 } header: {
-                    Text(L10n.t("Forwarded Ports"))
+                    HStack {
+                        Text(L10n.t("Forwarded Ports"))
+                        Spacer()
+                        if !forwards.isEmpty {
+                            Button(L10n.t("Close All Port Forwards")) {
+                                ForwardClosing.closeAll(forwards, window: SettingsWindowController.shared.window)
+                            }
+                            .controlSize(.small)
+                        }
+                    }
                 } footer: {
                     Text(L10n.t("A localhost link in a host's pane carries its port over by itself and opens here. Forward Port in the command palette adds one by hand; a host's forwards close with its last window."))
                         .font(.system(size: 11)).foregroundStyle(.secondary)
@@ -1441,9 +1554,14 @@ struct RemoteHostsPage: View {
                     SSHAgentRow(model: model, item: item)
                 }
             }
+            Section(L10n.t("Proxy")) {
+                ForEach(SettingsRegistry.items(on: .remoteHosts).filter { Self.proxyItems.contains($0.id) }) { item in
+                    SettingsRow(model: model, item: item)
+                }
+            }
             Section(L10n.t("ssh in a Pane")) {
                 ForEach(SettingsRegistry.items(on: .remoteHosts)
-                    .filter { $0.key != nil && !Self.agentItems.contains($0.id) }) { item in
+                    .filter { $0.key != nil && !Self.agentItems.contains($0.id) && !Self.proxyItems.contains($0.id) }) { item in
                     SettingsRow(model: model, item: item)
                 }
                 let known = TerminfoCLI.known()
@@ -1475,8 +1593,21 @@ struct RemoteHostsPage: View {
         }
     }
 
+    private var forwardQuery: String { forwardFilter.trimmingCharacters(in: .whitespaces).lowercased() }
+
+    private func matches(_ forward: PortForward) -> Bool {
+        let q = forwardQuery
+        guard !q.isEmpty else { return true }
+        return forward.title.lowercased().contains(q) || forward.localizedSummary.lowercased().contains(q)
+            || forward.destination.lowercased().contains(q)
+    }
+    private var matchingForwards: [PortForward] { forwards.filter(matches) }
+    private var matchingClosedForwards: [PortForward] { closedForwards.filter(matches) }
+
     /// Drawn by SSHAgentRow rather than the generic row, under Keys.
     static let agentItems: Set<String> = ["ssh-agent", "ssh-agent-socket"]
+    /// Libertty's own ssh connections' proxy, under Proxy.
+    static let proxyItems: Set<String> = ["ssh-proxy"]
 
     private func add() {
         let host = adding.trimmingCharacters(in: .whitespaces)

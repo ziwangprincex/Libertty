@@ -25,6 +25,7 @@ enum CLI {
     static func runIfRequested() {
         let args = Array(CommandLine.arguments.dropFirst())
         if Askpass.requested { Askpass.run(prompt: args.first ?? "") }  // ssh asking, while connecting to a host
+        if args.first == "+clipboard-ask" { ClipboardAsk.run(arguments: Array(args.dropFirst())) }  // a program asking to read the clipboard
         if args.first == "--validate-config" { exit(validate([])) }  // the original spelling
         guard let command = args.first, command.hasPrefix("+") else { return }
         var rest = Array(args.dropFirst())
@@ -106,6 +107,7 @@ enum CLI {
         case "+terminfo": status = TerminfoCLI.run(rest)
         case "+hosts": status = HostsCLI.run(rest)
         case "+forward": status = ForwardCLI.run(rest)
+        case "+proxy-connect": status = ProxyCLI.run(rest)
         case "+surface": status = SurfaceCLI.run(rest)
         case "+pick": status = ScriptPromptCLI.run(rest, kind: .pick)
         case "+input": status = ScriptPromptCLI.run(rest, kind: .input)

@@ -124,6 +124,13 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate, Term
         didSet { dismissOverview() }
     }
     var selectedTab: TerminalTab
+    /// The area with no tabs in it, shown while a session is kept open empty
+    /// (`closing-last-tab = keep`).
+    lazy var emptySessionView: EmptySessionView = {
+        let view = EmptySessionView()
+        view.onNewTab = { [weak self] in self?.newTab() }
+        return view
+    }()
 
     /// A named set of tabs (Tern's session): a window holds several and shows
     /// one, the others' programs running on unseen. The active one's tabs

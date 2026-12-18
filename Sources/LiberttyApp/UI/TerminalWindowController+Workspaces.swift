@@ -25,12 +25,18 @@ extension TerminalWindowController {
         selectedTab = next.selected
         selectedTab.unread = false
         terminalTab = next.terminal
-        area.show(selectedTab.content)
-        selectedTab.container?.layoutPanes()
-        selectedTab.panes.forEach { $0.setNeedsRender(force: true) }
-        window?.makeFirstResponder(selectedTab.focusTarget)
-        // Programs that ended while it was away take their panes with them.
-        tabs.forEach(clearExited(in:))
+        if tabs.isEmpty {
+            // A workspace kept open with no tabs (closing-last-tab = keep).
+            area.show(emptySessionView)
+            window?.makeFirstResponder(nil)
+        } else {
+            area.show(selectedTab.content)
+            selectedTab.container?.layoutPanes()
+            selectedTab.panes.forEach { $0.setNeedsRender(force: true) }
+            window?.makeFirstResponder(selectedTab.focusTarget)
+            // Programs that ended while it was away take their panes with them.
+            tabs.forEach(clearExited(in:))
+        }
         updateDimming()
         updateTitle()
         updateSidebar(force: true)
@@ -68,7 +74,7 @@ extension TerminalWindowController {
         case .previous: Self.wrapped(from - 1, count: count)
         case .number(let n): n - 1
         }
-        guard count > 1, workspaces.indices.contains(to), to != from else { return NSSound.beep() }
+        guard count > 1, workspaces.indices.contains(to), to != from, !tabs.isEmpty else { return NSSound.beep() }
         dismissOverview()
         if area.findBar.isHidden == false { _ = endSearch() }
         let tab = selectedTab

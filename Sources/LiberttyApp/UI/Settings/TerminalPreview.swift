@@ -11,8 +11,9 @@ import Metal
 final class TerminalPreview {
     static let shared = TerminalPreview()
 
-    /// What it shows: a prompt, a warning, a bold and an italic, as a build prints them.
-    static let sample = "\u{1b}[?25l\u{1b}[34m~/libertty\u{1b}[35m main\u{1b}[0m $ swift build && swift test\r\n"
+    /// What it shows: a prompt, a warning, a bold and an italic, as a build prints them,
+    /// with the cursor left showing after them so its style, width and corners show too.
+    static let sample = "\u{1b}[34m~/libertty\u{1b}[35m main\u{1b}[0m $ swift build && swift test\r\n"
         + "\u{1b}[1;33mwarning:\u{1b}[0m 'run() -> Bool' is deprecated\r\n"
         + "\u{1b}[1;32mBuild complete!\u{1b}[0m \u{1b}[3m(1.24 sec)\u{1b}[0m"
     /// The sample's lines as they show, for how many rows they take.
@@ -58,9 +59,11 @@ final class TerminalPreview {
             renderer = made
         }
         renderer.take(config)
-        // On the Settings card: opaque, whatever the panes' opacity; no cursor to trail.
+        // On the Settings card: opaque, whatever the panes' opacity; the
+        // cursor stays put, no trail and no glide, so a snapshot shows it.
         renderer.backgroundOpacity = 1
         renderer.cursorTrail = false
+        renderer.cursorSmooth = false
         let padX = Self.padding.width * scale, padY = Self.padding.height * scale
         let (cols, rows) = Self.grid(width: width * scale - 2 * padX, cellWidth: fonts.cellWidth)
         let size = GridSize(cols: UInt16(cols), rows: UInt16(rows),

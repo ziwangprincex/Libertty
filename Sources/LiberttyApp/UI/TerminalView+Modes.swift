@@ -493,49 +493,87 @@ extension TerminalView {
 
     /// How long a sequence's first key waits before what can follow shows.
     static let keyHintsDelay: TimeInterval = 0.4
+    /// How long Show Key Hints holds with no sequence under way: long enough
+    /// to read, short enough not to sit over the pane.
+    static let keyHintsStandaloneTime: TimeInterval = 2.5
 
     /// The sequence under way changed: list what can follow it (after a
-    /// moment, the first time), or put the list away.
-    func updateKeyHints() {
+    /// moment, the first time), or put the list away. `immediately` is Rex's
+    /// Show Key Hints (`show_key_hints`): the list shows now, also with no
+    /// sequence under way — a key mode's keys, or the sequences' first keys.
+    func updateKeyHints(immediately: Bool = false) {
         keyHintsTimer?.invalidate()
         keyHintsTimer = nil
-        let entries = pendingSequence.isEmpty || !ConfigStore.shared.config.keySequenceHints ? []
-            : ConfigStore.shared.keybinds.continuations(after: pendingSequence, stack: KeyModes.shared.frames).map { next in
+        let pressed = pendingSequence
+        let entries: [(key: String, title: String)]
+        if pressed.isEmpty {
+            guard immediately else {
+                keyHints?.isHidden = true
+                return
+            }
+            entries = ConfigStore.shared.keybinds.keyHints(after: [], stack: KeyModes.shared.frames).map { next in
                 (key: next.key.displayString, title: next.action.map(Self.title(of:)) ?? "…")
             }
+        } else {
+            entries = (immediately || ConfigStore.shared.config.keySequenceHints)
+                ? ConfigStore.shared.keybinds.continuations(after: pressed, stack: KeyModes.shared.frames).map { next in
+                    (key: next.key.displayString, title: next.action.map(Self.title(of:)) ?? "…")
+                }
+                : []
+        }
         guard !entries.isEmpty else {
             keyHints?.isHidden = true
             return
         }
-        if let shown = keyHints, !shown.isHidden {
-            // A sequence's next level (ctrl+b>w>…): what can follow now.
-            shown.show(entries)
-            AccessibilityNews.announce(pendingSequence.displayString + " … " + shown.rows.joined(separator: ", "), from: shown)
-            return layoutModeOverlays()
-        }
-        let timer = Timer(timeInterval: Self.keyHintsDelay, repeats: false) { [weak self] _ in
-            guard let self, !self.pendingSequence.isEmpty else { return }
-            let view = self.keyHints ?? {
+        func present() {
+            let view = keyHints ?? {
                 let v = KeyHintsView()
                 v.layer?.zPosition = 3
-                self.addSubview(v)
-                self.keyHints = v
+                addSubview(v)
+                keyHints = v
                 return v
             }()
             view.show(entries)
             view.isHidden = false
-            self.layoutModeOverlays()
+            layoutModeOverlays()
             // Still waiting for the next key: VoiceOver hears what it can be.
-            AccessibilityNews.announce(self.pendingSequence.displayString + " … " + view.rows.joined(separator: ", "), from: view)
-            if !Motion.reduced {
-                view.alphaValue = 0
+            let lead = pressed.isEmpty ? "" : pressed.displayString + " … "
+            AccessibilityNews.announce(lead + view.rows.joined(separator: ", "), from: view)
+            if !immediately, !Motion.reduced, view.alphaValue == 0 {
                 NSAnimationContext.runAnimationGroup { $0.duration = 0.12; view.animator().alphaValue = 1 }
             } else {
                 view.alphaValue = 1
             }
         }
+        if immediately || (keyHints.map { !$0.isHidden } ?? false) {
+            // A sequence's next level (ctrl+b>w>…): what can follow now.
+            present()
+            if pressed.isEmpty {
+                let timer = Timer(timeInterval: Self.keyHintsStandaloneTime, repeats: false) { [weak self] _ in
+                    self?.keyHints?.isHidden = true
+                    self?.keyHintsTimer = nil
+                }
+                RunLoop.main.add(timer, forMode: .common)
+                keyHintsTimer = timer
+            }
+            return
+        }
+        let timer = Timer(timeInterval: Self.keyHintsDelay, repeats: false) { [weak self] _ in
+            guard let self, !self.pendingSequence.isEmpty else { return }
+            if let view = self.keyHints, view.alphaValue == 0 { view.alphaValue = 1 }
+            present()
+            if !Motion.reduced, let view = self.keyHints {
+                view.alphaValue = 0
+                NSAnimationContext.runAnimationGroup { $0.duration = 0.12; view.animator().alphaValue = 1 }
+            }
+        }
         RunLoop.main.add(timer, forMode: .common)
         keyHintsTimer = timer
+    }
+
+    /// Rex's Show Key Hints (`show_key_hints`): what can follow now, at once.
+    func showKeyHints() {
+        updateKeyHints(immediately: true)
     }
 
     /// An action as Settings ▸ Shortcuts names it (in the interface's

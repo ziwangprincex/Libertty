@@ -471,6 +471,18 @@ extension TerminalWindowController {
         pane.setNeedsRender(force: true)
     }
 
+    /// Copy Session Link: the focused pane's session as a `libertty://session/ID`
+    /// link that opens it here again. A pane liberttyd isn't keeping (no ID):
+    /// a beep.
+    func copySessionLink(of view: TerminalView?) {
+        guard let pane = view ?? selectedTab.focusedPane, let id = pane.session.persistentID else {
+            return NSSound.beep()
+        }
+        let board = TerminalView.clipboard
+        board.clearContents()
+        board.setString(SessionLink.link(for: id), forType: .string)
+    }
+
     // MARK: Tab overview
 
     /// ⌘⇧\ (Ghostty's toggle_tab_overview): every tab as a thumbnail.
