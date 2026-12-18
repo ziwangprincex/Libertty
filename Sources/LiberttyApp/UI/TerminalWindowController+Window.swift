@@ -263,6 +263,7 @@ extension TerminalWindowController {
             guard let id = pane.session.persistentID, !pane.session.hasExited else { continue }
             var info = SavedPane()
             if let record = store.ledger(for: id).chosen,
+               ProgramResume.ownerAlive(pid: record.pid, started: record.started),
                case .trusted = ProgramResume.trust(record, enabled: config.programResume, rules: Set(config.programResumeTrust)) {
                 info.resume = record.argv
                 info.resumeCwd = record.cwd

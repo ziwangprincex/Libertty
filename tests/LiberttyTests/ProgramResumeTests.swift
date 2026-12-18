@@ -801,7 +801,7 @@ import CPty
         }
         let id = "7c1e0b52-93a4-4d1f-a6f0-2f4b8e1d9c33"
         let start = try #require(AgentCLI.programResumeSequence(
-            event: "SessionStart", input: ["session_id": id, "cwd": "/Users/me/proj"],
+            agent: "claude", event: "SessionStart", input: ["session_id": id, "cwd": "/Users/me/proj"],
             pid: 4242, realArgv: ["claude", "--model", "opus"], token: token, now: now))
         let startText = try #require(content(start))
         let report = try #require(accepted(startText))
@@ -813,23 +813,64 @@ import CPty
                                              facts: facts(["sleep", "--model", "opus"], image: "/bin/sleep")))
         // Started with a resume/continue flag already: not carried into the next one.
         let again = try #require(AgentCLI.programResumeSequence(
-            event: "SessionStart", input: ["session_id": "abc-1"],
+            agent: "claude", event: "SessionStart", input: ["session_id": "abc-1"],
             pid: 7, realArgv: ["claude", "--resume", "old-id", "--continue", "-c", "--fork-session", "--model", "opus"],
             token: token, now: now))
         let againText = try #require(content(again))
         let againReport = try #require(accepted(againText))
         #expect(againReport.argv == ["claude", "--resume", "abc-1", "--model", "opus"])
         // The end clears the record.
-        let end = try #require(AgentCLI.programResumeSequence(event: "SessionEnd", input: [:], pid: 4242,
+        let end = try #require(AgentCLI.programResumeSequence(agent: "claude", event: "SessionEnd", input: [:], pid: 4242,
                                                              realArgv: ["claude"], token: token, now: now))
         let endText = try #require(content(end))
         let cleared = try #require(accepted(endText))
         #expect(cleared.isClear && cleared.pid == 4242)
         // No session id, one that could be an option, or no token: nothing said.
-        #expect(AgentCLI.programResumeSequence(event: "SessionStart", input: [:], pid: 1, realArgv: ["claude"], token: token, now: now) == nil)
-        #expect(AgentCLI.programResumeSequence(event: "SessionStart", input: ["session_id": "--dangerously-skip-permissions"],
+        #expect(AgentCLI.programResumeSequence(agent: "claude", event: "SessionStart", input: [:], pid: 1,
+                                               realArgv: ["claude"], token: token, now: now) == nil)
+        #expect(AgentCLI.programResumeSequence(agent: "claude", event: "SessionStart",
+                                               input: ["session_id": "--dangerously-skip-permissions"],
                                                pid: 1, realArgv: ["claude"], token: token, now: now) == nil)
-        #expect(AgentCLI.programResumeSequence(event: "SessionStart", input: ["session_id": "abc"],
+        #expect(AgentCLI.programResumeSequence(agent: "claude", event: "SessionStart", input: ["session_id": "abc"],
                                                pid: 1, realArgv: ["claude"], token: "short", now: now) == nil)
+    }
+
+    /// Codex, Pi, OMP and OpenCode report their own resume commands too:
+    /// `codex resume <id>` (a turn's end, its notify JSON's thread-id) and
+    /// `<agent> --session <id>` (Pi, OMP, OpenCode, at SessionStart).
+    @Test func theOtherAgentsReportTheirOwnResumeCommands() throws {
+        func content(_ sequence: String) -> String? {
+            guard sequence.hasPrefix("\u{1b}]"), sequence.hasSuffix("\u{1b}\\") else { return nil }
+            return String(sequence.dropFirst(2).dropLast(2))
+        }
+        // Codex: a subcommand after `codex`; what it was started with follows.
+        let codex = try #require(AgentCLI.programResumeSequence(
+            agent: "codex", event: "turn", input: ["thread-id": "019a2f7e-5b1c-7d3e-9f40-6a8b2c1d0e57", "cwd": "/Users/me"],
+            pid: 9, realArgv: ["codex", "--model", "gpt-5"], token: token, now: now))
+        let codexText = try #require(content(codex))
+        let codexReport = try #require(accepted(codexText))
+        #expect(codexReport.argv == ["codex", "resume", "019a2f7e-5b1c-7d3e-9f40-6a8b2c1d0e57", "--model", "gpt-5"])
+        // Started with `codex resume old …`: that subcommand isn't carried over.
+        let resumed = try #require(AgentCLI.programResumeSequence(
+            agent: "codex", event: "turn", input: ["thread-id": "019a2f7e-5b1c-7d3e-9f40-6a8b2c1d0e57"],
+            pid: 9, realArgv: ["codex", "resume", "old-id", "--model", "gpt-5"], token: token, now: now))
+        let resumedText = try #require(content(resumed))
+        let resumedReport = try #require(accepted(resumedText))
+        #expect(resumedReport.argv == ["codex", "resume", "019a2f7e-5b1c-7d3e-9f40-6a8b2c1d0e57", "--model", "gpt-5"])
+        // Pi, OMP and OpenCode: `--session <id>`, the flags it was started with after it.
+        for agent in ["pi", "omp", "opencode"] {
+            let seq = try #require(AgentCLI.programResumeSequence(
+                agent: agent, event: "SessionStart", input: ["session_id": "s1", "cwd": "/Users/me"],
+                pid: 11, realArgv: [agent, "--session", "old", "-c", "--model", "x"], token: token, now: now))
+            let text = try #require(content(seq))
+            let report = try #require(accepted(text))
+            #expect(report.argv == [agent, "--session", "s1", "--model", "x"])
+        }
+        // The trust check takes each resume form, and nothing else added.
+        let sleep = facts(["sleep", "--model", "x"], image: "/bin/sleep")
+        #expect(ProgramResume.launchVerified(command: ["sleep", "resume", "s1", "--model", "x"], facts: sleep))
+        #expect(ProgramResume.launchVerified(command: ["sleep", "--session", "s1", "--model", "x"], facts: sleep))
+        #expect(!ProgramResume.launchVerified(command: ["sleep", "resume", "s1", "--model", "x", "-y"], facts: sleep))
+        #expect(!ProgramResume.launchVerified(command: ["sleep", "--session", "-s1", "--model", "x"], facts: sleep))
     }
 }

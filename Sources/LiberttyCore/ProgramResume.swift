@@ -783,11 +783,12 @@ extension ProgramResume {
         }
         // The program itself: [argv0] + arguments.
         if real.count == args.count + 1 { return Array(real.dropFirst()) == args && isImage(program) }
-        // Started again from the conversation it was in: `--resume ID` in
+        // Started again from the conversation it was in: a resume prefix in
         // front of the arguments it really was started with, and nothing
-        // else added (`claude --resume 7c1e… --model opus` for a `claude
-        // --model opus`). A hook reporting for the program says this.
-        if args.count >= 2, args[0] == "--resume", isResumeID(args[1]),
+        // else added — `--resume ID` (Claude Code), `resume ID` (Codex),
+        // `--session ID` (Pi, OMP, OpenCode). A hook reporting for the
+        // program says this.
+        if args.count >= 2, ["--resume", "resume", "--session"].contains(args[0]), isResumeID(args[1]),
            real.count == args.count - 1, Array(real.dropFirst()) == Array(args.dropFirst(2)) {
             return isImage(program)
         }
