@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.7.15
+
+> Claude Code conversations come back after closing and reopening Libertty, as in Rex: the agent hook reports Claude Code's resume command (OSC 7577), and a window closed with a conversation in it comes back resumed.
+
+- **Claude Code's resume command, reported** (OSC 7577, Program Resume): Claude Code doesn't report how to start it again itself, so — as Rex's hook does for Rex — Libertty's Claude Code hook (`libertty +agent-hook claude SessionStart`, installed by `+agent-setup`) now writes the report `claude --resume <id>` with the flags Claude Code was really started with, signed with the pane's token (`OSC7577_TOKEN`), and clears it at SessionEnd. With `program-resume = true` and `program-resume-trust = claude`, a pane that comes back without its program (liberttyd lost its sessions: a reboot, a crash) starts the conversation again, flags and all. The trust check takes the resume form only when `--resume <id>` is added in front of the arguments the process really was started with — nothing else added, dropped or changed.
+- **A window closed with a conversation comes back resumed**: closing a window while Claude Code (or another agent set up with `+agent-setup`) runs keeps what was in it — the program's resume record, or its conversation under `resume-agents` — in the data folder's `closed-windows.json` (the newest four). Reopening Libertty, or asking for a window (the Dock icon, Open Libertty, New Window, the hotkey) when none is open, brings that window back and resumes the conversation in its pane, as Rex's restored panes come back to what ran in them. A window saved normally, a normal quit with windows open, and Quit and End Sessions leave nothing to come back to.
+- Inside: `ProgramResume.launchVerified` accepts the resume form for a trusted program; `ProgramResume.isResumeID`; `ClosedWindows` and its tests; `ProgramResumeTests` cover the resume form and the hook's report round-tripping through `ProgramResume.parse`.
+
 ## 0.7.14
 
 > Layout kept by liberttyd (`+tabs`, `+layout`), and the rest of Rex's settings: cursor thickness, rounded corners and smooth movement with a live preview, bright bold text, keeping a session open when its last tab closes, asking before a program reads the clipboard, an ssh proxy, session links, port forwards filtered and closed all at once, Open at Login, and Paste and Match Style.

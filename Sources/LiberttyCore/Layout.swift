@@ -134,15 +134,27 @@ public struct SavedPane: Codable, Sendable, Equatable {
     public var children: [SavedPane]?
     // …or a document beside a terminal: a file's path, or a page's address.
     public var document: String?
+    /// What ran in it when its window closed, to start again when the
+    /// window comes back: a program's recorded resume command (OSC 7577),
+    /// its arguments as they are, and the directory it ran in.
+    public var resume: [String]?
+    public var resumeCwd: String?
+    /// Or an agent conversation's resume line (`claude --resume …`), as the
+    /// hooks recorded it (resume-agents).
+    public var resumeCommand: String?
 
     public init(session: String? = nil, directory: String? = nil, document: String? = nil,
-                axis: String? = nil, ratio: Double? = nil, children: [SavedPane]? = nil) {
+                axis: String? = nil, ratio: Double? = nil, children: [SavedPane]? = nil,
+                resume: [String]? = nil, resumeCwd: String? = nil, resumeCommand: String? = nil) {
         self.session = session
         self.directory = directory
         self.document = document
         self.axis = axis
         self.ratio = ratio
         self.children = children
+        self.resume = resume
+        self.resumeCwd = resumeCwd
+        self.resumeCommand = resumeCommand
     }
 
     public var isLeaf: Bool { children == nil }

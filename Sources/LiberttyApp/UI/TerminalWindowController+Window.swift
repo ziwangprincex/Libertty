@@ -241,8 +241,63 @@ extension TerminalWindowController {
         inboxObserver = nil
         if let observer = groupsObserver { NotificationCenter.default.removeObserver(observer) }
         groupsObserver = nil
+        // What can start again (a program's resume record, an agent's
+        // conversation): kept before the sessions end and take their records
+        // with them, so reopening brings the window back with the
+        // conversation resumed (ClosedWindows).
+        if !isQuick, host == nil, let saved = savedForReopen() { ClosedWindows.add(saved) }
         allPanes.forEach { $0.session.terminate() }
         onClose?(self)
+    }
+
+    /// The window as it would be saved, and for each pane that can start
+    /// again what it ran: a program's recorded resume command (OSC 7577) or
+    /// an agent's conversation (resume-agents). Nil when nothing can.
+    private func savedForReopen() -> SavedWindow? {
+        guard let saved = savedState() else { return nil }
+        let config = ConfigStore.shared.config
+        let conversations = config.resumeAgents ? Conversations.load() : []
+        let store = ProgramResume.Store(directory: ProgramResume.directory)
+        var bySession: [String: SavedPane] = [:]
+        for pane in allPanes {
+            guard let id = pane.session.persistentID, !pane.session.hasExited else { continue }
+            var info = SavedPane()
+            if let record = store.ledger(for: id).chosen,
+               case .trusted = ProgramResume.trust(record, enabled: config.programResume, rules: Set(config.programResumeTrust)) {
+                info.resume = record.argv
+                info.resumeCwd = record.cwd
+            } else if let conversation = Conversations.running(in: id, among: conversations),
+                      let command = Conversations.resumeCommand(conversation) {
+                info.resumeCommand = command
+            }
+            if info.resume != nil || info.resumeCommand != nil { bySession[id] = info }
+        }
+        guard !bySession.isEmpty else { return nil }
+        func annotate(_ node: SavedPane) -> SavedPane {
+            if let children = node.children {
+                var copy = node
+                copy.children = children.map(annotate)
+                return copy
+            }
+            guard let id = node.session, let info = bySession[id] else { return node }
+            var copy = node
+            copy.resume = info.resume
+            copy.resumeCwd = info.resumeCwd
+            copy.resumeCommand = info.resumeCommand
+            return copy
+        }
+        var result = saved
+        result.tabs = saved.tabs.map { tab in
+            var copy = tab
+            copy.panes = tab.panes.map(annotate)
+            copy.parked = tab.parked?.map { entry in
+                var e = entry
+                e.pane = annotate(entry.pane)
+                return e
+            }
+            return copy
+        }
+        return result
     }
 
     // MARK: Chrome (Rex's: no toolbar items, the window's own buttons)

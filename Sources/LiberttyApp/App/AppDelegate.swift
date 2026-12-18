@@ -179,13 +179,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
 
     /// A window asked for with nothing in it (the Dock icon, the menu bar's
     /// Open Libertty, New Window, a hotkey): the ones launch held back if it
-    /// did, else a new one.
+    /// did, else a closed window with something to start again (ClosedWindows),
+    /// else a new one.
     private func openWindowAsked() {
         if takeBackHeldWindows() {
             frontController?.window?.makeKeyAndOrderFront(nil)
             return
         }
+        if controllers.isEmpty, let controller = reopenClosedWindow() {
+            show(controller)
+            return
+        }
         open(tabbedInto: nil)
+    }
+
+    /// A window closed with a conversation (or a program's resume record) in
+    /// it comes back, the conversation resumed — as it does when Libertty
+    /// reopens. Nil when none was kept.
+    private func reopenClosedWindow() -> TerminalWindowController? {
+        let config = ConfigStore.shared.config
+        guard config.windowSaveState != .never, let saved = ClosedWindows.take() else { return nil }
+        let live = Set(Persistence.enabled ? (DaemonClient.sessions() ?? []).map(\.id) : [])
+        return TerminalWindowController.restore(saved, live: live, config: config)
     }
 
     /// `macos-hidden`: in the Dock and ⌘-Tab (a regular app), or not (an
@@ -284,6 +299,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
                 show(controller)
             }
         }
+        // No saved window came back, but one was closed with a conversation
+        // (or a program's resume record) in it: it comes back, resumed.
+        if controllers.isEmpty, let controller = reopenClosedWindow() { show(controller) }
         // Programs still running that no saved window holds (the layout was
         // saved before they started, or isn't restored): a window of tabs.
         // Not the Quick Terminal's: it attaches that one when it comes down.
@@ -384,6 +402,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     /// Libertty ▸ Quit and End Sessions: what quitting does without persistence.
     @objc func quitEndingSessions(_ sender: Any?) {
         guard confirmUnsavedEverywhere(quitting: true), confirmEndingPrograms(title: "Quit and end every program?", all: true) else { return }
+        // Ended on purpose: no window kept to come back to, resumed.
+        ClosedWindows.isSuspended = true
+        ClosedWindows.clear()
         for c in controllers {
             c.skipCloseConfirmation = true
             c.window?.close()

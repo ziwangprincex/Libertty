@@ -763,4 +763,73 @@ import CPty
         #expect(session.capture(scrollback: true).contains("7577;"))  // it came through the terminal
         #expect(ProgramResume.Store(directory: dir).load().isEmpty)  // and was not recorded
     }
+
+    // MARK: A program started again from its conversation
+
+    /// A resume command is `--resume ID` in front of the arguments the
+    /// program really was started with: nothing else may be added, dropped
+    /// or changed.
+    @Test func aResumeCommandAddsOnlyResumeToHowTheProcessWasStarted() {
+        let sleep = facts(["sleep", "30"], image: "/bin/sleep")
+        let id = "7c1e0b52-93a4-4d1f-a6f0-2f4b8e1d9c33"
+        #expect(ProgramResume.launchVerified(command: ["sleep", "--resume", id, "30"], facts: sleep))
+        #expect(ProgramResume.launchVerified(command: ["/bin/sleep", "--resume", id, "30"], facts: sleep))
+        // Nothing else may be added, dropped or changed.
+        #expect(!ProgramResume.launchVerified(command: ["sleep", "--resume", id, "30", "-x"], facts: sleep))
+        #expect(!ProgramResume.launchVerified(command: ["sleep", "--resume", id], facts: sleep))
+        #expect(!ProgramResume.launchVerified(command: ["sleep", "--resume", id, "3"], facts: sleep))
+        #expect(!ProgramResume.launchVerified(command: ["sleep", "--resume", id, "30"],
+                                              facts: facts(["sleep", "30"], image: "/bin/cat")))
+        // An id that could be an option to the program, or isn't an id at all.
+        #expect(!ProgramResume.launchVerified(command: ["sleep", "--resume", "--all", "30"], facts: sleep))
+        #expect(!ProgramResume.launchVerified(command: ["sleep", "--resume", "a b", "30"], facts: sleep))
+        #expect(!ProgramResume.launchVerified(command: ["sleep", "--resume", "", "30"], facts: sleep))
+        #expect(!ProgramResume.launchVerified(command: ["sleep", "--resume", String(repeating: "a", count: 129), "30"], facts: sleep))
+        // Started with no argument at all.
+        #expect(ProgramResume.launchVerified(command: ["sleep", "--resume", id], facts: facts(["sleep"], image: "/bin/sleep")))
+        #expect(ProgramResume.isResumeID(id) && ProgramResume.isResumeID("abc_DEF-123"))
+        #expect(!ProgramResume.isResumeID("-x") && !ProgramResume.isResumeID("a; rm -rf ~"))
+    }
+
+    /// The hook reports for Claude Code (which doesn't report itself): at
+    /// SessionStart `claude --resume <id>` with the flags it was started
+    /// with, signed with the pane's token; at SessionEnd the clear.
+    @Test func theHookReportsHowToStartClaudeCodeAgain() throws {
+        func content(_ sequence: String) -> String? {
+            guard sequence.hasPrefix("\u{1b}]"), sequence.hasSuffix("\u{1b}\\") else { return nil }
+            return String(sequence.dropFirst(2).dropLast(2))
+        }
+        let id = "7c1e0b52-93a4-4d1f-a6f0-2f4b8e1d9c33"
+        let start = try #require(AgentCLI.programResumeSequence(
+            event: "SessionStart", input: ["session_id": id, "cwd": "/Users/me/proj"],
+            pid: 4242, realArgv: ["claude", "--model", "opus"], token: token, now: now))
+        let startText = try #require(content(start))
+        let report = try #require(accepted(startText))
+        #expect(report.pid == 4242)
+        #expect(report.argv == ["claude", "--resume", id, "--model", "opus"])
+        #expect(report.cwd == "/Users/me/proj")
+        // The command is how the process was started: trusted as a resume.
+        #expect(ProgramResume.launchVerified(command: ["sleep", "--resume", id, "--model", "opus"],
+                                             facts: facts(["sleep", "--model", "opus"], image: "/bin/sleep")))
+        // Started with a resume/continue flag already: not carried into the next one.
+        let again = try #require(AgentCLI.programResumeSequence(
+            event: "SessionStart", input: ["session_id": "abc-1"],
+            pid: 7, realArgv: ["claude", "--resume", "old-id", "--continue", "-c", "--fork-session", "--model", "opus"],
+            token: token, now: now))
+        let againText = try #require(content(again))
+        let againReport = try #require(accepted(againText))
+        #expect(againReport.argv == ["claude", "--resume", "abc-1", "--model", "opus"])
+        // The end clears the record.
+        let end = try #require(AgentCLI.programResumeSequence(event: "SessionEnd", input: [:], pid: 4242,
+                                                             realArgv: ["claude"], token: token, now: now))
+        let endText = try #require(content(end))
+        let cleared = try #require(accepted(endText))
+        #expect(cleared.isClear && cleared.pid == 4242)
+        // No session id, one that could be an option, or no token: nothing said.
+        #expect(AgentCLI.programResumeSequence(event: "SessionStart", input: [:], pid: 1, realArgv: ["claude"], token: token, now: now) == nil)
+        #expect(AgentCLI.programResumeSequence(event: "SessionStart", input: ["session_id": "--dangerously-skip-permissions"],
+                                               pid: 1, realArgv: ["claude"], token: token, now: now) == nil)
+        #expect(AgentCLI.programResumeSequence(event: "SessionStart", input: ["session_id": "abc"],
+                                               pid: 1, realArgv: ["claude"], token: "short", now: now) == nil)
+    }
 }

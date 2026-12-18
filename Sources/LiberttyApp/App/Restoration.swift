@@ -61,6 +61,9 @@ enum Restoration {
     /// on any Mac that connects to it, and this Mac's after losing the file.
     static func save(_ controllers: [TerminalWindowController]) {
         let windows = controllers.compactMap { $0.savedState() }
+        // Windows are open again: a window closed earlier with something to
+        // resume isn't what comes back any more (ClosedWindows).
+        if !windows.isEmpty { ClosedWindows.clear() }
         var state = SavedState(windows: windows)
         // The layout without its time, to tell whether anything changed.
         let encoder = JSONEncoder()
@@ -227,7 +230,7 @@ extension Restoration {
 
     /// One word for a shell: in single quotes, a quote of its own closed
     /// and reopened.
-    private static func quoted(_ text: String) -> String {
+    static func quoted(_ text: String) -> String {
         "'" + text.replacingOccurrences(of: "'", with: "'\\''") + "'"
     }
 }
@@ -349,6 +352,18 @@ extension TerminalWindowController {
             if let id = leaf.session, let resume = Restoration.recordedResume(for: id, config: config) {
                 if let recorded = resume.directory { unstarted[unstarted.count - 1].1 = recorded }
                 view.session.typeAtFirstPrompt(resume.command)
+                resumed = true
+            }
+            // A window that was closed with a program in it: the record it
+            // left starts it again, where it was (as a reboot's record does).
+            if !resumed, let argv = leaf.resume, let path = ProgramResume.Command.save(argv, cwd: leaf.resumeCwd) {
+                if let cwd = leaf.resumeCwd, ProgramResume.isDirectory(cwd) { unstarted[unstarted.count - 1].1 = cwd }
+                view.session.typeAtFirstPrompt("\"$LIBERTTY_EXECUTABLE\" +resume-run " + Restoration.quoted(path))
+                resumed = true
+            }
+            // Or the conversation its agent ran: the new shell picks it up.
+            if !resumed, let command = leaf.resumeCommand {
+                view.session.typeAtFirstPrompt(command)
                 resumed = true
             }
             // Otherwise, an agent that ran in it: the new shell picks its

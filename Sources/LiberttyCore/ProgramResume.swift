@@ -260,7 +260,7 @@ public enum ProgramResume {
 
     /// Valid UTF-8 (the `String` above) with no control character:
     /// U+0000–U+001F, U+007F, U+0080–U+009F.
-    static func isCleanText(_ text: String) -> Bool {
+    public static func isCleanText(_ text: String) -> Bool {
         !text.unicodeScalars.contains { $0.value < 0x20 || ($0.value >= 0x7F && $0.value <= 0x9F) }
     }
 
@@ -270,6 +270,15 @@ public enum ProgramResume {
         guard !program.isEmpty, !program.hasPrefix("-") else { return false }
         if program.hasPrefix("/") { return true }
         return !program.contains("/") && !program.contains("\\") && !program.contains(":") && program != "." && program != ".."
+    }
+
+    /// An id a resume option takes (`claude --resume ID`): letters, digits,
+    /// `-` and `_`, not starting with `-` (an option typed as an id would be
+    /// one to the program), and short.
+    public static func isResumeID(_ id: String) -> Bool {
+        !id.isEmpty && id.count <= 128 && !id.hasPrefix("-") && id.unicodeScalars.allSatisfy {
+            CharacterSet.alphanumerics.contains($0) && $0.isASCII || $0 == "-" || $0 == "_"
+        }
     }
 
     /// Compare two strings of the same length without leaving early.
@@ -774,6 +783,14 @@ extension ProgramResume {
         }
         // The program itself: [argv0] + arguments.
         if real.count == args.count + 1 { return Array(real.dropFirst()) == args && isImage(program) }
+        // Started again from the conversation it was in: `--resume ID` in
+        // front of the arguments it really was started with, and nothing
+        // else added (`claude --resume 7c1e… --model opus` for a `claude
+        // --model opus`). A hook reporting for the program says this.
+        if args.count >= 2, args[0] == "--resume", isResumeID(args[1]),
+           real.count == args.count - 1, Array(real.dropFirst()) == Array(args.dropFirst(2)) {
+            return isImage(program)
+        }
         // A script: [argv0, script] + arguments.
         guard real.count == args.count + 2, Array(real.dropFirst(2)) == args else { return false }
         let script = real[1]

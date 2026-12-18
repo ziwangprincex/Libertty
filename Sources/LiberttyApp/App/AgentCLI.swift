@@ -152,6 +152,9 @@ enum AgentCLI {
         // Which conversation it is, so it can be resumed (Conversations).
         let input = ["SessionStart", "UserPromptSubmit", "SessionEnd"].contains(args[1]) ? readInput() : [:]
         if !input.isEmpty { noteConversation(agent: "claude", event: args[1], input: input) }
+        // How to start Claude Code again (OSC 7577, Program Resume): the hook
+        // reports for it, as Rex's does — Claude Code doesn't report itself.
+        if args[1] == "SessionStart" || args[1] == "SessionEnd" { reportProgramResume(event: args[1], input: input) }
         // A prompt, before the agent goes to work on it: where its turn begins
         // (Last Turn). Here rather than in the app, which hears of the turn
         // only once this hook has reported it and could find its first edits
@@ -253,6 +256,87 @@ enum AgentCLI {
         // The pane's own PATH finds git: no login shell started to read it.
         LoginShell.adopt(environment["PATH"])
         Turns.take(directory: directory, agent: "claude", session: environment["LIBERTTY_SESSION"] ?? "", at: url)
+    }
+
+    // MARK: Program Resume (OSC 7577)
+
+    /// Claude Code doesn't speak OSC 7577 itself: this hook does it for it,
+    /// as Rex's hook does. At SessionStart it writes `claude --resume <id>`
+    /// (with the flags Claude Code was really started with) to the pane,
+    /// signed with the token in `OSC7577_TOKEN`; the terminal keeps the
+    /// record, and a pane that comes back without its program (a reboot,
+    /// liberttyd lost) runs it. At SessionEnd it clears the record.
+    static func reportProgramResume(event: String, input: [String: Any],
+                                    environment: [String: String] = ProcessInfo.processInfo.environment,
+                                    now: Double = Date().timeIntervalSince1970) {
+        guard let token = environment[ProgramResume.tokenVariable], ProgramResume.validToken(token) else { return }
+        guard let owner = claudeAncestor() else { return }
+        guard let sequence = programResumeSequence(event: event, input: input, pid: owner.pid, realArgv: owner.argv,
+                                                   token: token, now: now, environment: environment) else { return }
+        _ = write(sequence)
+    }
+
+    /// The OSC 7577 sequence a hook reports for the process `pid` (started
+    /// with `realArgv`), or nil when there is nothing it can say: no session
+    /// id, a bad id, or an argument a report can't carry.
+    static func programResumeSequence(event: String, input: [String: Any], pid: pid_t, realArgv: [String],
+                                      token: String, now: Double = Date().timeIntervalSince1970,
+                                      environment: [String: String] = ProcessInfo.processInfo.environment) -> String? {
+        guard ProgramResume.validToken(token) else { return nil }
+        var pairs = ["pid=\(pid)", "time=\(String(Int(now)))"]
+        if event == "SessionEnd" {
+            pairs.append("clear=1")
+        } else {
+            guard let id = input["session_id"] as? String, ProgramResume.isResumeID(id) else { return nil }
+            let argv = ["claude", "--resume", id] + resumeFlags(realArgv)
+            guard argv.allSatisfy(ProgramResume.isCleanText) else { return nil }
+            pairs.append("argv=" + argv.map { Data($0.utf8).base64EncodedString() }.joined(separator: ","))
+            let cwd = input["cwd"] as? String ?? environment["PWD"] ?? ""
+            if cwd.hasPrefix("/"), ProgramResume.isCleanText(cwd) {
+                pairs.append("cwd=" + Data(cwd.utf8).base64EncodedString())
+            }
+        }
+        let body = pairs.joined(separator: ":")
+        let mac = ProgramResume.hexDigest(Array((body + ":" + token).utf8))
+        return "\u{1b}]7577;\(body):mac=\(mac)\u{1b}\\"
+    }
+
+    /// The Claude Code process this hook runs under: the nearest ancestor
+    /// that is `claude`.
+    private static func claudeAncestor() -> (pid: pid_t, argv: [String])? {
+        var at = getppid()
+        var seen = Set<pid_t>()
+        for _ in 0..<32 {
+            guard at > 1, seen.insert(at).inserted else { return nil }
+            let facts = ProgramResume.facts(of: at)
+            guard facts.running else { return nil }
+            let byArgv = facts.argv?.first.map { ($0 as NSString).lastPathComponent == "claude" } ?? false
+            let byExe = facts.executable.map { ($0 as NSString).lastPathComponent == "claude" } ?? false
+            if byArgv || byExe { return (at, facts.argv ?? []) }
+            at = facts.parent
+        }
+        return nil
+    }
+
+    /// The arguments Claude Code was started with, less the ones that choose
+    /// a conversation (`--resume`, `--continue`, `--fork-session`): the
+    /// report puts its own `--resume <id>` in front of what is left.
+    private static func resumeFlags(_ real: [String]) -> [String] {
+        var flags: [String] = []
+        var i = 1
+        while i < real.count {
+            let arg = real[i]
+            if arg == "--resume" || arg == "-r" {
+                i += 1
+                if i < real.count, !real[i].hasPrefix("-") { i += 1 }  // its id, if one is there
+                continue
+            }
+            if arg.hasPrefix("--resume=") { i += 1; continue }
+            if arg == "--continue" || arg == "-c" || arg == "--fork-session" { i += 1; continue }
+            flags.append(arg)
+            i += 1
+        }
+        return flags
     }
 
     /// `+agent-hook pi|omp|opencode SessionStart`, run by Libertty's
