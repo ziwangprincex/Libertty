@@ -277,7 +277,8 @@ public enum ProgramResume {
     /// one to the program), and short.
     public static func isResumeID(_ id: String) -> Bool {
         !id.isEmpty && id.count <= 128 && !id.hasPrefix("-") && id.unicodeScalars.allSatisfy {
-            CharacterSet.alphanumerics.contains($0) && $0.isASCII || $0 == "-" || $0 == "_"
+            let v = $0.value
+            return (v >= 0x30 && v <= 0x39) || (v >= 0x41 && v <= 0x5A) || (v >= 0x61 && v <= 0x7A) || v == 0x2D || v == 0x5F
         }
     }
 
