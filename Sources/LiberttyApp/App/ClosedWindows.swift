@@ -69,6 +69,6 @@ enum ClosedWindows {
         return entry.saved
     }
 
-    /// Forget them (windows are open again, or every session was ended on purpose).
+    /// Forget them (every session was ended on purpose).
     static func clear(at url: URL = url) { save([], to: url) }
 }

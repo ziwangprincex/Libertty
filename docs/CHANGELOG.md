@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.7.16
+
+> Claude Code's conversations really come back now: its hook reaches the terminal, a window closed a moment ago comes back as it was, Claude Code's tabs wear its logo, and a setting found in Search is scrolled to.
+
+- **Claude Code's resume report reaches the terminal**: Claude Code (2.1.353) starts its hooks in a session of their own, with no terminal, so 0.7.15's report (OSC 7577) never left the hook and nothing was recorded. The hook now writes to the terminal of the nearest parent that has one — the agent's own.
+- **A window closed a moment ago comes back as it was**: closing a window hides it for `undo-timeout` (5 seconds) first; the Dock icon (or Open Libertty, New Window) with no other window open now brings that one back, its programs still running, instead of opening an empty window while the closed one ended behind it. A closed window kept to come back resumed (`closed-windows.json`) is no longer forgotten as soon as any other window is saved.
+- **Claude Code's tabs wear its logo**: Claude Code's own build runs `~/.local/share/claude/versions/2.1.353`, a process the system names "2.1.353", so its tab showed a "2". A program named for its version now goes by the name it was started by — the tab, the sidebar's groups, `+list-sessions` and the Inspector say Claude Code.
+- **Search Settings scrolls to what it found**: a result clicked (or Return) opened its page but left it at the top; the control is now scrolled to the middle of the page and lit, on every page — Remote Hosts' Keys, Proxy and ssh rows are lit too.
+- Inside: `AgentCLI.ancestorTerminal`; `ForegroundProgram.processName` public, used wherever a process is named; `ScrollIntoView`; `appkit-keys` checks ⌘. under any input source (Pinyin types 。).
+
 ## 0.7.15
 
 > Conversations of Claude Code, Codex, Pi, OMP and OpenCode come back after closing and reopening Libertty, as in Rex: the agent hooks report the resume command (OSC 7577), and a window closed with a conversation in it comes back resumed.

@@ -203,7 +203,8 @@ extension TerminalWindowController {
         isHiddenForUndo = true
         onHide?(self)
         // Strong: while it can come back, nothing else keeps this controller alive.
-        CloseUndo.shared.closed("Close Window", restore: { [self] in
+        closeUndoEntry = CloseUndo.shared.closed("Close Window", restore: { [self] in
+            self.closeUndoEntry = nil
             // Closed for good meanwhile (its programs all ended, which closes
             // it): nothing to bring back.
             guard let window = self.window, !self.closedForGood, self.allPanes.contains(where: { !$0.session.hasExited })
@@ -220,6 +221,7 @@ extension TerminalWindowController {
                 _ = self.windowShouldClose(window)
             }
         }, expire: {
+            self.closeUndoEntry = nil
             guard !self.closedForGood else { return }
             self.skipCloseConfirmation = true
             self.window?.close()

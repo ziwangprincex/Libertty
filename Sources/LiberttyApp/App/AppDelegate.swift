@@ -4,6 +4,9 @@ import UniformTypeIdentifiers
 
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, NSMenuDelegate {
     private var controllers: [TerminalWindowController] = []
+    /// Windows closed and hidden a while for Undo, oldest first: each goes
+    /// when it comes back or closes for good.
+    private var hiddenForUndo: [TerminalWindowController] = []
     private var configToken: AnyObject?
     private var menuKeybinds: Keybinds?
     private var globalKeybinds: [Keybinds.Binding]?
@@ -186,6 +189,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             frontController?.window?.makeKeyAndOrderFront(nil)
             return
         }
+        // Closed a moment ago and still waiting for Undo (`undo-timeout`):
+        // it comes back as it was, its programs still running.
+        if controllers.isEmpty, let hidden = hiddenForUndo.last, let entry = hidden.closeUndoEntry,
+           MainActor.assumeIsolated({ CloseUndo.shared.undo(entry) }), controllers.contains(where: { $0 === hidden }) {
+            return
+        }
         if controllers.isEmpty, let controller = reopenClosedWindow() {
             show(controller)
             return
@@ -325,16 +334,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     private func register(_ controller: TerminalWindowController) {
         controller.onClose = { [weak self] c in
             self?.controllers.removeAll { $0 === c }
+            self?.hiddenForUndo.removeAll { $0 === c }
             self?.updateDockBadge()
             self?.forgetForwards(of: c)
         }
         // Hidden for undo: not a window to save or count; back on undo.
         controller.onHide = { [weak self] c in
             self?.controllers.removeAll { $0 === c }
+            self?.hiddenForUndo.append(c)
             self?.updateDockBadge()
         }
         controller.onUnhide = { [weak self] c in
-            guard let self, !self.controllers.contains(where: { $0 === c }) else { return }
+            guard let self else { return }
+            self.hiddenForUndo.removeAll { $0 === c }
+            guard !self.controllers.contains(where: { $0 === c }) else { return }
             self.controllers.append(c)
             self.updateDockBadge()
         }

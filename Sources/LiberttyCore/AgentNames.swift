@@ -128,10 +128,34 @@ public enum ForegroundProgram {
         return AgentNames.key(name)
     }
 
-    static func processName(_ pid: pid_t) -> String {
+    /// A process's name as a person would call it (see the version case).
+    public static func processName(_ pid: pid_t) -> String {
         var buf = [CChar](repeating: 0, count: 64)
         libertty_proc_name(pid, &buf, Int32(buf.count))
-        return String(cString: buf)
+        let name = String(cString: buf)
+        // Named for its version, not for itself: Claude Code's own build
+        // runs ~/.local/share/claude/versions/2.1.353, a process the kernel
+        // calls "2.1.353" (its tab showed a "2"). The name it was started
+        // by says which program it is.
+        if isVersion(name), let first = firstArgument(pid) { return first }
+        return name
+    }
+
+    /// "2.1.353": digits and dots, a dot at least.
+    static func isVersion(_ name: String) -> Bool {
+        name.first?.isASCII == true && name.first?.isNumber == true && name.contains(".")
+            && name.allSatisfy { $0 == "." || ($0.isASCII && $0.isNumber) }
+    }
+
+    /// argv[0]'s last part, nil when it can't be read or is empty.
+    static func firstArgument(_ pid: pid_t) -> String? {
+        let capacity = 1 << 12
+        let buffer = UnsafeMutablePointer<CChar>.allocate(capacity: capacity)
+        defer { buffer.deallocate() }
+        var used = 0
+        guard libertty_proc_argv_list(pid, buffer, Int32(capacity), &used) > 0 else { return nil }
+        let first = AgentNames.baseName(String(cString: buffer))
+        return first.isEmpty ? nil : first
     }
 
     static func arguments(_ pid: pid_t) -> String {

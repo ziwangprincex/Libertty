@@ -35,38 +35,29 @@ struct SettingsForm: View {
     }
 
     var body: some View {
-        ScrollViewReader { proxy in
-            Form {
-                ForEach(Self.sections(of: page), id: \.title) { section in
-                    Section {
-                        ForEach(section.rows) { row in
-                            Group {
-                                if row.items.count > 1 || row.items[0].isTiles {
-                                    TilesRow(model: model, items: row.items)
-                                } else {
-                                    SettingsRow(model: model, item: row.items[0])
-                                }
+        // (Search's target scrolls itself into view: SearchHighlight.)
+        Form {
+            ForEach(Self.sections(of: page), id: \.title) { section in
+                Section {
+                    ForEach(section.rows) { row in
+                        Group {
+                            if row.items.count > 1 || row.items[0].isTiles {
+                                TilesRow(model: model, items: row.items)
+                            } else {
+                                SettingsRow(model: model, item: row.items[0])
                             }
-                            .modifier(SearchHighlight(on: row.items.contains { $0.id == model.target }))
-                            .id(row.id)
                         }
-                    } header: {
-                        if !section.title.isEmpty { Text(section.title) }
-                    } footer: {
-                        SectionFooter(model: model, page: page, section: section.title)
+                        .modifier(SearchHighlight(on: row.items.contains { $0.id == model.target }))
+                        .id(row.id)
                     }
+                } header: {
+                    if !section.title.isEmpty { Text(section.title) }
+                } footer: {
+                    SectionFooter(model: model, page: page, section: section.title)
                 }
             }
-            .formStyle(.grouped)
-            .onAppear { scroll(proxy) }
-            .onChange(of: model.target) { scroll(proxy) }
         }
-    }
-
-    private func scroll(_ proxy: ScrollViewProxy) {
-        guard let target = model.target, let row = Self.sections(of: page).flatMap(\.rows)
-            .first(where: { $0.items.contains { $0.id == target } }) else { return }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { withAnimation { proxy.scrollTo(row.id, anchor: .center) } }
+        .formStyle(.grouped)
     }
 }
 
@@ -88,7 +79,45 @@ struct SearchHighlight: ViewModifier {
                 .padding(.horizontal, -8)
                 .padding(.vertical, -4)
                 .animation(.easeOut(duration: 0.5), value: on))
+            .background(ScrollIntoView(active: on))
     }
+}
+
+/// The row Search went to, scrolled to the middle of its page when it
+/// becomes the target. AppKit's scrolling, from a view in the row:
+/// `ScrollViewReader.scrollTo` left a grouped Form where it was (measured,
+/// macOS 27: the page came up, its scroller still at the top).
+struct ScrollIntoView: NSViewRepresentable {
+    var active: Bool
+
+    final class Anchor: NSView {
+        var wasActive = false
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+        func update(_ active: Bool) {
+            defer { wasActive = active }
+            guard active, !wasActive else { return }
+            // Once laid out: a page just made has no frames yet, and one
+            // still settling may move it after the first try.
+            for delay in [0.05, 0.35] {
+                DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in self?.center() }
+            }
+        }
+
+        private func center() {
+            guard window != nil, let clip = enclosingScrollView?.contentView, bounds.height > 0 else { return }
+            let room = max(0, clip.bounds.height - bounds.height) / 2
+            scrollToVisible(bounds.insetBy(dx: 0, dy: -room))
+        }
+    }
+
+    func makeNSView(context: Context) -> Anchor {
+        let view = Anchor()
+        view.update(active)
+        return view
+    }
+
+    func updateNSView(_ view: Anchor, context: Context) { view.update(active) }
 }
 
 struct SectionFooter: View {
@@ -1067,37 +1096,28 @@ struct ShortcutsPage: View {
             .overlay(Capsule().strokeBorder(Color.primary.opacity(0.1)))
             .padding(.horizontal, 20)
             .padding(.top, 10)
-            ScrollViewReader { proxy in
-                Form {
-                    Section {
-                    } header: {
-                        Text(L10n.t("A shortcut recorded here is written to the config file as a keybind line. Search for a key, such as cmd+k, to see what it does. Delete removes a shortcut; Esc stops recording."))
-                            .font(.system(size: 12, weight: .regular))
-                            .foregroundStyle(.secondary)
-                            .textCase(nil)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .padding(.bottom, 8)
-                    }
-                    ForEach(sections, id: \.title) { section in
-                        Section(section.title) {
-                            ForEach(section.items) { item in
-                                SettingsRow(model: model, item: item)
-                                    .modifier(SearchHighlight(on: model.target == item.id))
-                                    .id(item.id)
-                            }
+            Form {
+                Section {
+                } header: {
+                    Text(L10n.t("A shortcut recorded here is written to the config file as a keybind line. Search for a key, such as cmd+k, to see what it does. Delete removes a shortcut; Esc stops recording."))
+                        .font(.system(size: 12, weight: .regular))
+                        .foregroundStyle(.secondary)
+                        .textCase(nil)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.bottom, 8)
+                }
+                ForEach(sections, id: \.title) { section in
+                    Section(section.title) {
+                        ForEach(section.items) { item in
+                            SettingsRow(model: model, item: item)
+                                .modifier(SearchHighlight(on: model.target == item.id))
+                                .id(item.id)
                         }
                     }
                 }
-                .formStyle(.grouped)
-                .onAppear { scroll(proxy) }
-                .onChange(of: model.target) { scroll(proxy) }
             }
+            .formStyle(.grouped)
         }
-    }
-
-    private func scroll(_ proxy: ScrollViewProxy) {
-        guard let target = model.target else { return }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { withAnimation { proxy.scrollTo(target, anchor: .center) } }
     }
 
     /// The page's sections, with only what the filter finds: by name, or by
@@ -1132,26 +1152,20 @@ struct ThemesPage: View {
     }
 
     var body: some View {
-        ScrollViewReader { proxy in
-            Form {
-                ThemeModeSection(model: model, dark: false)
-                ThemeModeSection(model: model, dark: true)
-                ForEach(Self.sectionsBelowCards, id: \.title) { section in
-                    Section(section.title) {
-                        ForEach(section.rows.flatMap(\.items)) { item in
-                            SettingsRow(model: model, item: item)
-                                .modifier(SearchHighlight(on: model.target == item.id))
-                                .id(item.id)
-                        }
+        Form {
+            ThemeModeSection(model: model, dark: false)
+            ThemeModeSection(model: model, dark: true)
+            ForEach(Self.sectionsBelowCards, id: \.title) { section in
+                Section(section.title) {
+                    ForEach(section.rows.flatMap(\.items)) { item in
+                        SettingsRow(model: model, item: item)
+                            .modifier(SearchHighlight(on: model.target == item.id))
+                            .id(item.id)
                     }
                 }
             }
-            .formStyle(.grouped)
-            .onChange(of: model.target) { _, target in
-                guard let target else { return }
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { withAnimation { proxy.scrollTo(target, anchor: .top) } }
-            }
         }
+        .formStyle(.grouped)
         .onAppear { model.loadThemes() }
     }
 }
@@ -1552,17 +1566,20 @@ struct RemoteHostsPage: View {
             Section(L10n.t("Keys")) {
                 ForEach(SettingsRegistry.items(on: .remoteHosts).filter { Self.agentItems.contains($0.id) }) { item in
                     SSHAgentRow(model: model, item: item)
+                        .modifier(SearchHighlight(on: model.target == item.id))
                 }
             }
             Section(L10n.t("Proxy")) {
                 ForEach(SettingsRegistry.items(on: .remoteHosts).filter { Self.proxyItems.contains($0.id) }) { item in
                     SettingsRow(model: model, item: item)
+                        .modifier(SearchHighlight(on: model.target == item.id))
                 }
             }
             Section(L10n.t("ssh in a Pane")) {
                 ForEach(SettingsRegistry.items(on: .remoteHosts)
                     .filter { $0.key != nil && !Self.agentItems.contains($0.id) && !Self.proxyItems.contains($0.id) }) { item in
                     SettingsRow(model: model, item: item)
+                        .modifier(SearchHighlight(on: model.target == item.id))
                 }
                 let known = TerminfoCLI.known()
                 LabeledContent(L10n.t("Hosts with Libertty's terminfo")) {

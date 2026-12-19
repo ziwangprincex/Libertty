@@ -252,4 +252,35 @@ struct AgentNameTests {
         #expect(ForegroundProgram.agent(("-zsh", "")) == nil)
         #expect(ForegroundProgram.agent(("codex", "")) == "codex")
     }
+
+    /// Claude Code's own build runs ~/.local/share/claude/versions/2.1.353:
+    /// the kernel names the process "2.1.353" (its tab drew a "2"), and the
+    /// name it was started by is what says it's Claude Code.
+    @Test func aProgramNamedForItsVersionGoesByTheNameItWasStartedBy() throws {
+        #expect(ForegroundProgram.isVersion("2.1.353"))
+        #expect(!ForegroundProgram.isVersion("claude"))
+        #expect(!ForegroundProgram.isVersion("python3.12"))
+        #expect(!ForegroundProgram.isVersion("2"))
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("versions-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let binary = dir.appendingPathComponent("9.9.353")
+        try FileManager.default.copyItem(atPath: "/bin/sleep", toPath: binary.path)
+        // Signed as its own: a copy of a system binary run from elsewhere is killed.
+        let sign = Process()
+        sign.executableURL = URL(fileURLWithPath: "/usr/bin/codesign")
+        sign.arguments = ["-s", "-", "-f", binary.path]
+        sign.standardError = FileHandle.nullDevice
+        try sign.run()
+        sign.waitUntilExit()
+        var pid: pid_t = 0
+        let argv: [UnsafeMutablePointer<CChar>?] = [strdup("claude"), strdup("5"), nil]
+        defer { argv.forEach { free($0) } }
+        #expect(posix_spawn(&pid, binary.path, nil, nil, argv, environ) == 0)
+        defer { kill(pid, SIGKILL); waitpid(pid, nil, 0) }
+        usleep(200_000)
+        #expect(kill(pid, 0) == 0)  // (running, not killed)
+        #expect(ForegroundProgram.processName(pid) == "claude")
+        #expect(AgentNames.key(ForegroundProgram.processName(pid)) == "claude")
+    }
 }

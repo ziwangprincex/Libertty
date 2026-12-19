@@ -719,6 +719,9 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate, Term
     var onUnhide: ((TerminalWindowController) -> Void)?
     /// Closed, and hidden a while for Undo: its panes take nothing meanwhile.
     var isHiddenForUndo = false
+    /// While hidden for Undo: its close, which `CloseUndo.undo` takes back
+    /// (the Dock icon with no other window brings it back so).
+    var closeUndoEntry: CloseUndo.Entry?
     /// Closed for good (windowWillClose ran): Undo Close Window can't bring it back.
     var closedForGood = false
 

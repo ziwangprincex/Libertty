@@ -61,9 +61,6 @@ enum Restoration {
     /// on any Mac that connects to it, and this Mac's after losing the file.
     static func save(_ controllers: [TerminalWindowController]) {
         let windows = controllers.compactMap { $0.savedState() }
-        // Windows are open again: a window closed earlier with something to
-        // resume isn't what comes back any more (ClosedWindows).
-        if !windows.isEmpty { ClosedWindows.clear() }
         var state = SavedState(windows: windows)
         // The layout without its time, to tell whether anything changed.
         let encoder = JSONEncoder()

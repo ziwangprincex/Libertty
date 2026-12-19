@@ -997,10 +997,8 @@ enum CLI {
         for s in sessions {
             var name = ""
             if host == nil {
-                var buf = [CChar](repeating: 0, count: 256)
                 let fg = libertty_proc_tty_pgid(s.pid)
-                libertty_proc_name(fg > 0 ? fg : s.pid, &buf, Int32(buf.count))
-                name = String(cString: buf)
+                name = ForegroundProgram.processName(fg > 0 ? fg : s.pid)
             } else {
                 // Another machine's processes: what liberttyd says it runs.
                 name = (s.command.split(separator: " ").first.map(String.init) ?? "").trimmingCharacters(in: CharacterSet(charactersIn: "-"))

@@ -111,13 +111,38 @@ enum AgentCLI {
     }
 
     /// To the terminal this runs in: /dev/tty, so a program whose output is
-    /// captured (an agent's hook) still reaches it.
+    /// captured (an agent's hook) still reaches it. Claude Code starts its
+    /// hooks in a session of their own, with no terminal (measured: 2.1.353,
+    /// `TTY ??`): then the terminal of the nearest parent that has one —
+    /// the agent's own.
     private static func write(_ sequence: String) -> Bool {
-        let fd = open("/dev/tty", O_WRONLY | O_NOCTTY | O_CLOEXEC)
+        var fd = open("/dev/tty", O_WRONLY | O_NOCTTY | O_CLOEXEC)
+        if fd < 0, let path = ancestorTerminal() {
+            fd = open(path, O_WRONLY | O_NOCTTY | O_CLOEXEC)
+            if fd >= 0, isatty(fd) == 0 { close(fd); fd = -1 }
+        }
         guard fd >= 0 else { fail("no terminal to report to"); return false }
         defer { close(fd) }
         let bytes = Array(sequence.utf8)
         return bytes.withUnsafeBytes { Darwin.write(fd, $0.baseAddress, $0.count) } == bytes.count
+    }
+
+    /// The terminal device ("/dev/ttys005") of the nearest parent of this
+    /// process that has one and is this user's; nil when none has.
+    static func ancestorTerminal() -> String? {
+        var at = getppid()
+        var seen = Set<pid_t>()
+        for _ in 0..<32 {
+            guard at > 1, seen.insert(at).inserted else { return nil }
+            let facts = ProgramResume.facts(of: at)
+            guard facts.running, facts.uid == getuid() else { return nil }
+            if facts.tty >= 0, let name = devname(dev_t(truncatingIfNeeded: facts.tty), S_IFCHR) {
+                let device = String(cString: name)
+                if device.hasPrefix("tty") { return "/dev/" + device }
+            }
+            at = facts.parent
+        }
+        return nil
     }
 
     // MARK: +agent-hook

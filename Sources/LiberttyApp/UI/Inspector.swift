@@ -252,11 +252,7 @@ final class InspectorViewController: NSViewController {
         }
     }
 
-    private static func name(of pid: pid_t) -> String {
-        var buf = [CChar](repeating: 0, count: 256)
-        libertty_proc_name(pid, &buf, Int32(buf.count))
-        return String(cString: buf)
-    }
+    private static func name(of pid: pid_t) -> String { ForegroundProgram.processName(pid) }
 
     private func setRows(_ list: NSStackView, _ rows: [String], dim: Bool = false) {
         let current = list.arrangedSubviews.compactMap { ($0 as? NSTextField)?.stringValue }

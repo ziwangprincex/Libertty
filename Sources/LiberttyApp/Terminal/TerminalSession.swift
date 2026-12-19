@@ -551,9 +551,7 @@ final class TerminalSession {
     func surfaceProgramName(_ owner: pid_t?) -> String {
         var name = reportedProgram?.name ?? ""
         if let owner {
-            var buf = [CChar](repeating: 0, count: 64)
-            libertty_proc_name(owner, &buf, Int32(buf.count))
-            let own = String(cString: buf)
+            let own = ForegroundProgram.processName(owner)
             if !own.isEmpty { name = own }
         }
         return name.isEmpty || name.lowercased().hasPrefix("libertty") ? L10n.t("a program") : name
@@ -621,11 +619,7 @@ final class TerminalSession {
         ForegroundProgram.identify(process)
     }
 
-    private static func processName(_ pid: pid_t) -> String {
-        var buf = [CChar](repeating: 0, count: 64)
-        libertty_proc_name(pid, &buf, Int32(buf.count))
-        return String(cString: buf)
-    }
+    private static func processName(_ pid: pid_t) -> String { ForegroundProgram.processName(pid) }
 
     /// `text` (escape sequences and all) as if a program had printed it,
     /// into a terminal with none (Settings' typography preview).

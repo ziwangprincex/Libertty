@@ -363,12 +363,10 @@ final class ElsewhereSessions {
         if host == nil {
             // This Mac's: what runs in front there, and where (a program
             // that never said its folder, as a shell does, still has one).
-            var buf = [CChar](repeating: 0, count: 1024)
             let fg = libertty_proc_tty_pgid(s.pid)
-            libertty_proc_name(fg > 0 ? fg : s.pid, &buf, Int32(buf.count))
-            program = String(cString: buf)
+            program = ForegroundProgram.processName(fg > 0 ? fg : s.pid)
             if dir == nil {
-                buf = [CChar](repeating: 0, count: 1024)
+                var buf = [CChar](repeating: 0, count: 1024)
                 libertty_proc_cwd(fg > 0 ? fg : s.pid, &buf, Int32(buf.count))
                 let cwd = String(cString: buf)
                 if !cwd.isEmpty { dir = cwd }
