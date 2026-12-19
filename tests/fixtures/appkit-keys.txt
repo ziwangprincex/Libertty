@@ -29,4 +29,6 @@ key-command:cmd+.
 wait:0.3
 key:enter
 wait:1.5
-expect:GOT 1b 5b 34 36 3b 39 75 0d
+# ⌘ and the key, CSI …;9u: the key's number is what the input source
+# types with it (46 for ".", 12290 for Pinyin's "。"), so only the ⌘.
+expect:3b 39 75 0d
