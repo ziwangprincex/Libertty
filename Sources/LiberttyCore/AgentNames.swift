@@ -137,8 +137,14 @@ public enum ForegroundProgram {
         // runs ~/.local/share/claude/versions/2.1.353, a process the kernel
         // calls "2.1.353" (its tab showed a "2"). The name it was started
         // by says which program it is.
-        if isVersion(name), let first = firstArgument(pid) { return first }
-        return name
+        return named(name, startedAs: { firstArgument(pid) })
+    }
+
+    /// `name`, or for a process named for its version the name it was
+    /// started by (`startedAs`, asked only then) when there is one.
+    static func named(_ name: String, startedAs: () -> String?) -> String {
+        guard isVersion(name), let first = startedAs() else { return name }
+        return first
     }
 
     /// "2.1.353": digits and dots, a dot at least.
