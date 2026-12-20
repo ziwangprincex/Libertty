@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.17
+
+> The interface's icons are back on macOS 27: the icon catalogue now decodes its data file whole, as the upstream package does.
+
+- **The interface icons are back**: on macOS 27 every Kubai lookup through the icon catalogue's byte-range index came back nil, so tabs, buttons and Settings drew no icons. The catalogue now decodes the data file whole, as the upstream package does; the index is gone.
+
 ## 0.7.16
 
 > Claude Code's conversations really come back now: its hook reaches the terminal, a window closed a moment ago comes back as it was, Claude Code's tabs wear its logo, and a setting found in Search is scrolled to.
