@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.18
+
+> The interface's icons come back in installed copies: the app bundle's icon data was looked for one folder above where it is.
+
+- **The interface icons in an installed copy**: `PackedResource.directory` checked `Contents/Resources/line.json.deflate` for the app bundle, but the file is at `Contents/Resources/kubai-icons/line.json.deflate`. The check only ever passed in a build tree (where the path beside the sources is the repository's `Resources/kubai-icons`), so an installed Libertty found no icon data — every Kubai icon (tabs, buttons, Settings) was blank unless it ran from the checkout it was built in. The bundle candidate now names `kubai-icons`; the catalogue's byte-range index from 0.7.16 is back, and 0.7.17's whole-file decoding (which chased the wrong cause) is reverted.
+
 ## 0.7.17
 
 > The interface's icons are back on macOS 27: the icon catalogue now decodes its data file whole, as the upstream package does.

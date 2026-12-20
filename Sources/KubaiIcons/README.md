@@ -17,7 +17,7 @@ From [kubai-icons-swift](https://github.com/kubai087/kubai-icons-swift) 0.21.1
 | `Names.swift` | `Sources/KubaiIcons/Names.swift`, lines 3923–5367 | only `KubaiLineName` and `KubaiIcons.version` are kept |
 | `LineModel.swift` `LineMotion.swift` `LineScene.swift` `LineRenderer.swift` `SVGPath.swift` | same names | none |
 | `Resources.swift` | same name | the data file is looked for beside the sources (`Resources/kubai-icons`) as well as in the app bundle |
-| `Catalog.swift` | — | Libertty's own, in place of the catalogue in `LineModel.swift`: the data file is decoded once, into its icons by name (see below) |
+| `Catalog.swift` | — | Libertty's own, in place of the catalogue in `LineModel.swift`: the data file is indexed once and each icon is decoded the first time it is drawn (see below) |
 | `Support.swift` | parts of `KubaiDuotoneIcon.swift` and `KubaiIcon.swift` | the shared pieces the line style uses, gathered in one file: `Color.init(hex:)`, `KubaiBadgeColor`, `PointerHover`, `IconAccessibility` |
 | `ViewState.swift` | — | Libertty's own |
 | `LICENSE` | `LICENSE` | none |
@@ -31,11 +31,10 @@ JavaScriptCore motion engine.
 ## The catalogue
 
 Upstream decodes all 1438 icons when the first icon is drawn: about half a second, and
-about 47 MB kept. `Catalog.swift` does the same, done off the main thread by
-`KubaiIcons.prepare()`. (0.7.16 tried to keep only an index of byte ranges into the
-inflated JSON, decoding one icon when first drawn. On macOS 27 every lookup through
-that index came back nil and no Kubai icon was drawn, while the data and the same scan
-run again in the process were fine; so the index is gone.)
+about 47 MB kept for an app that draws a couple of hundred of them. `Catalog.swift`
+inflates the file once, finds where each icon's object starts and ends in it (0.35 s,
+done off the main thread by `KubaiIcons.prepare()`), and decodes one icon when it is
+first drawn (well under a millisecond): about 9 MB in all.
 
 ## Why it is vendored
 

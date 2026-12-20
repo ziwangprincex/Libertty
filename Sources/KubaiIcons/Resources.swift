@@ -5,7 +5,7 @@ enum PackedResource {
     /// Where Libertty keeps the icon data: `Resources/kubai-icons` in the app bundle, or in the
     /// repository when running from `swift build` (and in the tests).
     /// Sources/KubaiIcons/Resources.swift -> repository root
-    static let directory: URL? = [Bundle.main.resourceURL,
+    static let directory: URL? = [Bundle.main.resourceURL?.appendingPathComponent("kubai-icons"),
                                   URL(fileURLWithPath: #filePath).deletingLastPathComponent()
                                       .deletingLastPathComponent().deletingLastPathComponent()
                                       .appendingPathComponent("Resources/kubai-icons")]
