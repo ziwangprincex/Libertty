@@ -126,16 +126,29 @@ EOF
 
 # call('wait'): until the program exits, with its status; and for a session that is gone.
 # (`until` is a word in Lua: the key is written ["until"].)
-out=$(lua <<'EOF'
-libertty.call("send", { id = "SESSION", text = "exit 4\n" })
-local a, aWhy = libertty.call("wait", { id = "SESSION", ["until"] = "exit" })
-local b, bWhy = libertty.call("wait", { id = "SESSION", ["until"] = "exit" })
-return { status = a and a.status, why = aWhy, again = b, againWhy = bWhy }
+lua > $T/wait.out <<'EOF' &
+local result, why = libertty.call("wait", { id = "SESSION", ["until"] = "exit" })
+return result and result.status or why
 EOF
-); r=$?
-(( r == 0 )) || bad "call('wait'): exit $r $out"
-is "call('wait') gives the program's exit status" "$(print -r -- $out | sed -E 's/.*"status":([0-9]+).*/\1/')" 4
-is "call('wait') for a session that has ended says why" "$(print -r -- $out | sed -E 's/.*"againWhy":"([^"]*)".*/\1/')" "no such session"
+waiter=$!
+# The daemon records the session in +clients after registering the waiter.
+for attempt in {1..100}; do
+  $L +clients | grep -Fq "waits on $ID" && break
+  sleep 0.05
+done
+$L +send $ID --enter 'exit 4'
+wait $waiter || bad "call('wait') failed: $(cat $T/wait.out)"
+is "call('wait') gives the program's exit status" "$(cat $T/wait.out)" 4
+# Exit wakes waiters before the daemon removes the session from its list.
+for attempt in {1..100}; do
+  $L +list-sessions --json | grep -Fq "$ID" || break
+  sleep 0.05
+done
+is "call('wait') for a session that has ended says why" "$(lua <<'EOF'
+local _, why = libertty.call("wait", { id = "SESSION", ["until"] = "exit" })
+return why
+EOF
+)" '"no such session"'
 
 # MARK: Events: handlers and waits
 
