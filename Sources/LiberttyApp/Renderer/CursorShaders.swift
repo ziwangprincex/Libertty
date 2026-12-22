@@ -61,7 +61,10 @@ extension TerminalRenderer {
                 return effect
             }
             func at(_ corner: SIMD2<Float>, remaining: Float) -> SIMD2<Float> {
-                head + corner * size / 2 - (delta + corner * (size - oldSize) / 2) * remaining
+                let offset = corner * size * 0.5
+                let sizeChange = corner * (size - oldSize) * 0.5
+                let travel = delta + sizeChange
+                return head + offset - travel * remaining
             }
             switch self {
             case .warp:
