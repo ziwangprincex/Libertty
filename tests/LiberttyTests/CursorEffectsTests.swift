@@ -22,7 +22,7 @@ import Testing
         }
         #expect(c.set("cursor-trail-style", "Comet") == nil)
         #expect(c.cursorTrailStyle == .comet)
-        #expect(c.set("cursor-trail-style", "warp") != nil)
+        #expect(c.set("cursor-trail-style", "unknown") != nil)
         #expect(c.set("cursor-trail-style", "") == nil)
         #expect(c.cursorTrailStyle == .fade)
     }
@@ -38,6 +38,36 @@ import Testing
         #expect(c.set("cursor-blink-interval", "fast") != nil)
         #expect(c.set("cursor-blink-interval", "") == nil)
         #expect(c.cursorBlinkInterval == 600)
+    }
+
+    @Test func selectingAndTurningOffAShaderRoundTripsTheLegacyKeys() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let url = dir.appendingPathComponent("config")
+        try "# My cursor\ncursor-trail-style = smear\ncursor-trail = false\nfont-size = 16\n".write(to: url, atomically: true, encoding: .utf8)
+        let store = ConfigStore(url: url, watch: false)
+        #expect(store.setCursorShader(.blazeTapered))
+        #expect(store.savedConfig.cursorTrail && store.savedConfig.cursorTrailStyle == .blazeTapered)
+        #expect(store.setCursorShader(nil))
+        let reopened = ConfigStore(url: url, watch: false)
+        #expect(!reopened.savedConfig.cursorTrail && reopened.savedConfig.cursorTrailStyle == .blazeTapered)
+        #expect(try String(contentsOf: url).contains("# My cursor\ncursor-trail-style = blaze-tapered\ncursor-trail = false\nfont-size = 16"))
+    }
+
+    @Test func blinkSpeedPresetsKeepTheCustomInterval() {
+        var c = Config()
+        _ = c.set("cursor-blink-interval", "455")
+        _ = c.set("cursor-style-blink", "false")
+        #expect(c.effectiveBlinkInterval == 455 && !c.defaultCursorBlinks)
+        for (speed, ms) in [("slow", 1000), ("normal", 600), ("fast", 350), ("custom", 455)] {
+            #expect(c.set("cursor-blink-speed", speed) == nil)
+            #expect(c.effectiveBlinkInterval == ms && c.defaultCursorBlinks)
+        }
+        #expect(c.set("cursor-blink-speed", "off") == nil)
+        #expect(!c.defaultCursorBlinks)
+        #expect(c.set("cursor-blink-speed", "") == nil)
+        #expect(c.effectiveBlinkInterval == 455 && !c.defaultCursorBlinks)
     }
 
     @Test func switches() {
@@ -60,7 +90,7 @@ import Testing
     /// The GPU's structs and Swift's are laid out alike (Shaders.swift).
     @Test func instanceLayouts() {
         #expect(MemoryLayout<RectInstance>.stride == 32)
-        #expect(MemoryLayout<EffectInstance>.stride == 80)
+        #expect(MemoryLayout<EffectInstance>.stride == 96)
         #expect(RectInstance.corners(topLeft: 1, topRight: 2, bottomRight: 3, bottomLeft: 4) == 0x0403_0201)
         #expect(RectInstance.corners(topLeft: 300, topRight: -2, bottomRight: 0, bottomLeft: 0) == 0xff)
     }
@@ -145,20 +175,12 @@ import Testing
         #expect(TerminalRenderer.smearQuad(from: to, to: to, progress: 0) == nil)
     }
 
-    @Test func cometTapersToTheCursorAndFades() throws {
-        let early = try #require(TerminalRenderer.streak(from: from, to: to, progress: 0.1, color: RGB(255, 0, 0), rainbow: false))
-        let late = try #require(TerminalRenderer.streak(from: from, to: to, progress: 0.7, color: RGB(255, 0, 0), rainbow: false))
-        // Its head as tall as the cursor (it moved across), its tail a sliver.
-        #expect(early.b.y == 34)
-        #expect(early.b.x < early.b.y / 2)
-        // The head stops at the cursor's edge; the tail catches up; it fades.
-        #expect(early.a.z == 320)
-        #expect(late.a.x > early.a.x)
-        #expect(late.b.z < early.b.z)
-        #expect(early.b.w < 0)
-        #expect(TerminalRenderer.streak(from: from, to: to, progress: 0.2, color: RGB(255, 0, 0), rainbow: true)!.b.w >= 0)
-        #expect(TerminalRenderer.streak(from: to, to: to, progress: 0.2, color: RGB(255, 0, 0), rainbow: false) == nil)
-        #expect(TerminalRenderer.streak(from: from, to: to, progress: 1, color: RGB(255, 0, 0), rainbow: false) == nil)
+    @Test func rexShadersFollowTheCursorShapeAndMovement() {
+        let bar = SIMD4<Float>(0, 0, 2, 34)
+        #expect(!TerminalRenderer.TrailStyle.warp.animates(distance: 34, shape: bar, jump: true))
+        #expect(TerminalRenderer.TrailStyle.comet.animates(distance: 8, shape: bar, jump: false))
+        #expect(!TerminalRenderer.TrailStyle.comet.animates(distance: 8, shape: from, jump: false))
+        #expect(TerminalRenderer.TrailStyle.frozen.animates(distance: 8, shape: bar, jump: false))
     }
 
     @Test func rippleGrowsAndFades() {

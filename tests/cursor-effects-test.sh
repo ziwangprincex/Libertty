@@ -71,13 +71,47 @@ if [[ $(defaults read com.apple.universalaccess reduceMotion 2> /dev/null) == 1 
 else
   [[ $(snap trail-none "$way;$above" --cols 30 --rows 3 --effect-from 2,1 --effect-at 40 -- "$jump" | inked) == 0 ]] \
     && ok "cursor-trail off: nothing behind a jump" || bad "cursor-trail off drew something"
-  for style in fade smear comet rainbow; do
+  for style in warp sweep comet blaze blaze-tapered rainbow gradient frozen fade smear; do
     n=$(snap trail-$style "$way" --cols 30 --rows 3 --set cursor-trail=true --set cursor-trail-style=$style \
       --effect-from 2,1 --effect-at 40 -- "$jump" | inked)
     (( n >= 8 )) && ok "cursor-trail-style $style: drawn along the jump ($n of 41 points)" || bad "cursor-trail-style $style: $n points"
     after=$(snap trail-$style-after "$way" --cols 30 --rows 3 --set cursor-trail=true --set cursor-trail-style=$style \
       --effect-from 2,1 --effect-at 1000 -- "$jump" | inked)
     (( after == 0 )) && ok "cursor-trail-style $style: gone once it's played" || bad "cursor-trail-style $style after its time: $after points"
+  done
+  # Interior RGB on top of magenta glyphs. The 520×133 drawable and the two
+  # elapsed times fix Rainbow's four sine waves independently of machine uptime.
+  # Sweep uses the linearized cursor color. P3 samples encode the same sRGB hues.
+  painted="printf '\033[2;1H\033[38;2;255;0;255m█████████████████████████\033[0m\033[2;26H'; sleep 0.2"
+  checkColor() {
+    local style=$1 ms=$2 space=$3 expected=$4 values
+    values=$(snap color-$style-$ms-$space '340,58;356,58;372,58;388,58;404,58' --cols 30 --rows 3 \
+      --set window-colorspace=$space --set 'cursor-color=#2f81f7' --set cursor-trail=true --set cursor-trail-style=$style \
+      --effect-from 2,1 --effect-at $ms -- "$painted" | tail -n +2 | paste -sd ' ' -)
+    python3 -I -c 'import sys
+actual, expected = [s.split() for s in sys.argv[1:]]
+def channels(c): return bytes.fromhex(c.lstrip("#"))
+sys.exit(0 if len(actual) == len(expected) and all(abs(x-y) <= 2 for a,b in zip(actual,expected)
+         for x,y in zip(channels(a), channels(b))) else 1)' "$values" "$expected" \
+      && ok "$style $ms ms $space: trail colors over glyphs" || bad "$style $ms ms $space: $values"
+  }
+  checkColor rainbow 40 srgb 'ff1b00 0096ff 123fff 00eadf ff9700'
+  checkColor rainbow 115 srgb 'ff0050 006fff 163dff 00ff98 c0d900'
+  checkColor rainbow 40 display-p3 'ea3b24 4294f7 1f3ef5 6be6de f19c38'
+  checkColor sweep 40 srgb '0738ed 0738ed 0738ed 0738ed 0738ed'
+  checkColor sweep 40 display-p3 '1737e4 1737e4 1737e4 1737e4 1737e4'
+  # Blaze (No Trail) lights the landing cell's edge and leaves the distant path clear.
+  for ms in 40 1000; do
+    colors=$(snap halo-$ms "$way;419,58" --cols 30 --rows 3 --set cursor-trail=true --set cursor-trail-style=blaze-no-trail \
+      --effect-from 2,1 --effect-at $ms -- "$jump")
+    samples=(${(f)colors})
+    pathInk=$(print -l -- "${samples[1,24]}" | inked)
+    (( pathInk == 0 )) || bad "Blaze (No Trail): ink along the path"
+    if (( ms == 40 )); then
+      [[ $samples[-1] != $samples[1] ]] && ok "Blaze (No Trail): halo at the cursor" || bad "Blaze (No Trail): missing halo"
+    else
+      [[ $samples[-1] == $samples[1] ]] && ok "Blaze (No Trail): halo expired" || bad "Blaze (No Trail): halo persisted"
+    fi
   done
   n=$(snap trail-ripple "$above" --cols 30 --rows 3 --set cursor-trail=true --set cursor-trail-style=ripple \
     --effect-from 2,1 --effect-at 40 -- "$jump" | inked)

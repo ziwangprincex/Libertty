@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.7.19
+
+> Try nine cursor effects in Settings, including Rainbow, Comet and Frozen. The preview lets you click anywhere in the sample to move the cursor.
+
+- Choose Warp, Sweep, Comet, Blaze, Blaze (Tapered), Blaze (No Trail), Rainbow or Gradient, or try Frozen for an ice-blue trail. Open Settings → Terminal → Cursor to replay the effect and set the blink speed.
+- Rainbow and Gradient now draw over text and keep their sRGB colors on Display P3 terminals. Rainbow's colors follow the elapsed animation time and the position in the window.
+- Themes read from an installed Rex use their published interface colors for panels, borders, text and selection highlights.
+
 ## 0.7.18
 
 > The interface's icons come back in installed copies: the app bundle's icon data was looked for one folder above where it is.

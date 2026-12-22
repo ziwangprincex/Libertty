@@ -22,16 +22,17 @@ struct RectInstance {
 
 /// A cursor effect's or the copy shine's quad (Shaders.swift's `effect_*`).
 struct EffectInstance {
-    enum Kind: UInt32 { case solid = 1, streak, ring, shine }
+    enum Kind: UInt32 { case solid = 1, comet, ring, shine, blaze, blazeTapered, blazeNoTrail, frozen, rainbow, gradient, ribbon }
     /// Its corners, in triangle strip order: top-left, top-right, bottom-left, bottom-right.
     var ab: SIMD4<Float>
     var cd: SIMD4<Float>
     var a: SIMD4<Float> = .zero
     var b: SIMD4<Float> = .zero
+    var cursorMask: SIMD4<Float> = .zero
     var color: UInt32
     var kind: UInt32
     var corners: UInt32 = 0
-    var pad: UInt32 = 0
+    var displayP3: UInt32 = 0
 
     init(quad p: [SIMD2<Float>], a: SIMD4<Float> = .zero, b: SIMD4<Float> = .zero, color: UInt32, kind: Kind, corners: UInt32 = 0) {
         ab = SIMD4(p[0].x, p[0].y, p[1].x, p[1].y)
@@ -94,31 +95,6 @@ final class TerminalRenderer {
         var selection: Range<Int>?
     }
 
-    /// `cursor-trail-style`: what a jump of the cursor leaves behind.
-    enum TrailStyle: String, CaseIterable {
-        /// Copies of the cursor, fading from where it was.
-        case fade
-        /// The cursor stretches to its new place, its leading edge first.
-        case smear
-        /// A tail tapering behind it.
-        case comet
-        /// Its outline grows and fades where it lands.
-        case ripple
-        /// A tail in every color.
-        case rainbow
-
-        /// How long it plays.
-        var duration: CFTimeInterval {
-            switch self {
-            case .fade: 0.16
-            case .smear: 0.15
-            case .comet: 0.24
-            case .ripple: 0.4
-            case .rainbow: 0.3
-            }
-        }
-    }
-
     /// `window-padding-color`: the padding in the background color, or in
     /// the colors of the cells at the grid's edges, carried out to the
     /// pane's edges (`extend`: not above or below a row that wouldn't look
@@ -157,8 +133,10 @@ final class TerminalRenderer {
     /// (`window-padding-color`): drawn first, where smooth scrolling doesn't move them.
     private var bandRects: [RectInstance] = []
     private var scratchGlyphs: [GlyphInstance] = []
-    /// Cursor effects and the copy shine, over the rects and under the text.
+    /// The copy shine and legacy trails precede any foreground cursor shader.
     private var scratchEffects: [EffectInstance] = []
+    private var overlayStart: Int?
+    private var shaderEpoch: CFTimeInterval?
     private var codepoints = [UInt32](repeating: 0, count: 32)
 
     /// Grid origin inside the drawable, in pixels.
@@ -209,6 +187,7 @@ final class TerminalRenderer {
     private var drawnCursorShape: SIMD4<Float>?
     private var glide: (from: SIMD4<Float>, to: SIMD4<Float>, start: CFTimeInterval)?
     static let glideDuration: CFTimeInterval = 0.08
+    private var blinkDisabled = false
     /// `cursor-blink-interval`, in seconds: how long each half of a blink lasts.
     var blinkInterval: TimeInterval = 0.6
     /// `selection-round-corners`.
@@ -410,7 +389,8 @@ final class TerminalRenderer {
         cursorSmooth = config.cursorSmooth
         boldBright = config.boldBright
         themeIsDark = theme.isDark
-        blinkInterval = Double(config.cursorBlinkInterval) / 1000
+        blinkDisabled = config.cursorBlinkSpeed == .off
+        blinkInterval = Double(config.effectiveBlinkInterval) / 1000
         roundSelection = config.selectionRoundCorners
         copyShine = config.copyShine
         ligatures = config.ligatures
@@ -1015,6 +995,7 @@ final class TerminalRenderer {
         scratchRects.removeAll(keepingCapacity: true)
         scratchGlyphs.removeAll(keepingCapacity: true)
         scratchEffects.removeAll(keepingCapacity: true)
+        overlayStart = nil
         // Above the first row and below the last (or the one smooth
         // scrolling shows under it), their cells' colors.
         bandRects.removeAll(keepingCapacity: true)
@@ -1077,9 +1058,15 @@ final class TerminalRenderer {
         var cursorGlyph: GlyphInstance?, copyCursorGlyph: GlyphInstance?
         /// Where a block cursor covers a cell this frame (a suggestion's first character there takes its text color).
         var blockCell: (row: Int, col: Int)?
-        cursorBlinks = cursor.blinking && focused && preedit.isEmpty && copyCursor == nil
+        cursorBlinks = !blinkDisabled && cursor.blinking && focused && preedit.isEmpty && copyCursor == nil
         // A trail runs out even while the cursor isn't drawn (a blink's off half).
         if let t = trail, clock() - t.start >= trailStyle.duration { trail = nil }
+        if !cursor.visible || !cursor.viewport_has_value || !preedit.isEmpty {
+            lastCursorCell = nil
+            trail = nil
+            glide = nil
+            drawnCursorShape = nil
+        }
         if !preedit.isEmpty, cursor.viewport_has_value {
             appendPreedit(at: cursor, colors: colors)
         } else if cursorBlinks, !blinkOn {
@@ -1137,13 +1124,19 @@ final class TerminalRenderer {
 
             // `cursor-trail`: where it moved from fades out behind it.
             let place = (column: Int(column), row: Int(cursor.viewport_y))
-            if cursorTrail, focused, !Motion.reduced {
+            if cursorTrail, focused, copyCursor == nil, !Motion.reduced {
                 let now = clock()
-                // A jump of the cursor itself: not the cells changing size
-                // (a font zoom, a resize), nor typing or output going on.
-                if let last = lastCursorRect, let from = lastCursorCell, last.z == cell.z, last.w == cell.w,
-                   Self.isJump(from: from, to: place) {
-                    trail = (last, lastCursorShape ?? last, now)
+                if shaderEpoch == nil { shaderEpoch = now }
+                if let last = lastCursorRect, let from = lastCursorCell, from != place {
+                    let moved = SIMD2(Float(place.column - from.column) * cw, Float(place.row - from.row) * ch)
+                    // Account for wide cells without animating a grid resize or padding change.
+                    if last.w == cell.w, last.x + moved.x == cell.x, last.y + moved.y == cell.y,
+                       trailStyle.animates(distance: simd_length(moved), shape: shape,
+                                           jump: Self.isJump(from: from, to: place)) {
+                        trail = (last, lastCursorShape ?? last, now)
+                    } else {
+                        trail = nil
+                    }
                 }
                 lastCursorRect = cell
                 lastCursorShape = shape
@@ -1153,8 +1146,8 @@ final class TerminalRenderer {
                     if progress >= 1 || progress < 0 {
                         trail = nil
                     } else {
-                        appendTrail(from: t.from, fromShape: t.fromShape, to: cell, shape: shape, progress: progress,
-                                    color: colors.cursor)
+                        appendTrail(from: t.from, fromShape: t.fromShape, to: cell, shape: shape, drawnShape: at, progress: progress,
+                                    time: now - (shaderEpoch ?? now), color: colors.cursor)
                     }
                 }
             } else {
@@ -1300,7 +1293,7 @@ final class TerminalRenderer {
 
     /// The trail `progress` of the way through, in `trailStyle`'s look.
     private func appendTrail(from: SIMD4<Float>, fromShape: SIMD4<Float>, to cell: SIMD4<Float>, shape: SIMD4<Float>,
-                             progress: Float, color: RGB) {
+                             drawnShape: SIMD4<Float>, progress: Float, time: CFTimeInterval, color: RGB) {
         switch trailStyle {
         case .fade:
             scratchRects += Self.trailRects(from: from, to: cell, progress: progress, color: color)
@@ -1308,12 +1301,12 @@ final class TerminalRenderer {
             if let quad = Self.smearQuad(from: fromShape, to: shape, progress: progress) {
                 scratchEffects.append(EffectInstance(quad: quad, color: color.packed(), kind: .solid))
             }
-        case .comet, .rainbow:
-            if let streak = Self.streak(from: from, to: cell, progress: progress, color: color, rainbow: trailStyle == .rainbow) {
-                scratchEffects.append(streak)
-            }
         case .ripple:
             scratchEffects.append(Self.ripple(around: cell, progress: progress, color: color, scale: Float(fonts.scale)))
+        default:
+            overlayStart = scratchEffects.count
+            trailStyle.appendShader(into: &scratchEffects, from: fromShape, to: shape, mask: drawnShape,
+                                    progress: progress, time: time, color: color, displayP3: colorSpace.name == CGColorSpace.displayP3)
         }
     }
 
@@ -1345,35 +1338,6 @@ final class TerminalRenderer {
         }
         guard zip(quad, new).contains(where: { simd_length($0 - $1) > 0.5 }) else { return nil }
         return quad
-    }
-
-    /// `comet` (and `rainbow`): a tail from the cursor's old cell to its new
-    /// one, as wide as the cursor at its head and tapering away from it,
-    /// fainter toward its end; the end catches up and it fades as `progress`
-    /// goes. Nil once it's too short to see.
-    static func streak(from: SIMD4<Float>, to: SIMD4<Float>, progress: Float, color: RGB, rainbow: Bool) -> EffectInstance? {
-        let p = max(0, min(1, progress))
-        let center = SIMD2(to.x + to.z / 2, to.y + to.w / 2)
-        let start = SIMD2(from.x + from.z / 2, from.y + from.w / 2)
-        let eased = 1 - (1 - p) * (1 - p)
-        let tail = start + (center - start) * eased
-        let distance = simd_length(center - tail)
-        guard distance > 1 else { return nil }
-        let along = (center - tail) / distance, across = SIMD2(-along.y, along.x)
-        // It ends where its way in meets the cursor's edge (the cursor draws itself).
-        let reach = min(along.x != 0 ? to.z / 2 / abs(along.x) : .infinity, along.y != 0 ? to.w / 2 / abs(along.y) : .infinity)
-        let head = center - along * reach
-        let length = distance - reach
-        guard length > 1 else { return nil }
-        // The cursor's own extent across the way it moved.
-        let headWidth = abs(across.x) * to.z + abs(across.y) * to.w
-        let half = headWidth / 2 + 1, margin: Float = 1
-        return EffectInstance(
-            quad: [tail + across * half - along * margin, head + across * half + along * margin,
-                   tail - across * half - along * margin, head - across * half + along * margin],
-            a: SIMD4(tail.x, tail.y, head.x, head.y),
-            b: SIMD4(headWidth * 0.15, headWidth, 0.8 * (1 - p), rainbow ? p * 0.6 : -1),
-            color: color.packed(), kind: .streak)
     }
 
     /// `ripple`: the cursor's outline, grown `progress` of the way out from
@@ -1630,14 +1594,15 @@ final class TerminalRenderer {
             encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4,
                                    instanceCount: scratchRects.count)
         }
-        if let effectBuffer, !scratchEffects.isEmpty {
-            // Cursor effects and the copy shine: over the rects, under the text.
+        func drawEffects(_ range: Range<Int>) {
+            guard let effectBuffer, !range.isEmpty else { return }
             encoder.setRenderPipelineState(effectPipeline)
-            encoder.setVertexBuffer(effectBuffer, offset: 0, index: 0)
+            encoder.setVertexBuffer(effectBuffer, offset: range.lowerBound * MemoryLayout<EffectInstance>.stride, index: 0)
             encoder.setVertexBytes(&uniforms, length: MemoryLayout<Uniforms>.stride, index: 1)
-            encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4,
-                                   instanceCount: scratchEffects.count)
+            encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: range.count)
         }
+        let split = overlayStart ?? scratchEffects.count
+        drawEffects(0..<split)
         drawImages(.belowText, encoder, &uniforms)
         if let glyphBuffer, !scratchGlyphs.isEmpty {
             encoder.setRenderPipelineState(glyphPipeline)
@@ -1648,6 +1613,7 @@ final class TerminalRenderer {
                                    instanceCount: scratchGlyphs.count)
         }
         drawImages(.aboveText, encoder, &uniforms)
+        drawEffects(split..<scratchEffects.count)
         encoder.endEncoding()
     }
 

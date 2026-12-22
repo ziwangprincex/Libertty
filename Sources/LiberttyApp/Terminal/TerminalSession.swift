@@ -1337,7 +1337,7 @@ final class TerminalSession {
             TerminalDefaults.setScrollback(terminal, config.scrollbackLimit)
             set(GHOSTTY_TERMINAL_OPT_DEFAULT_CURSOR_STYLE, &style)
             // Unset: blink by default (Ghostty's default); set: that default.
-            var blink = config.cursorStyleBlink ?? true
+            var blink = config.defaultCursorBlinks
             set(GHOSTTY_TERMINAL_OPT_DEFAULT_CURSOR_BLINK, &blink)
         }
         lock.withLock {

@@ -129,20 +129,8 @@ enum Snapshot {
                             thicken: config.fontThicken ? CGFloat(config.fontThickenStrength) / 255 : 0)
         let initStart = clock_gettime_nsec_np(CLOCK_UPTIME_RAW)
         let renderer = try TerminalRenderer(device: device, fonts: fonts)
-        renderer.selectionColor = config.resolvedTheme.selection
-        renderer.selectionForeground = config.resolvedTheme.selectionForeground
-        renderer.cursorText = config.resolvedTheme.cursorText
-        renderer.ligatures = config.ligatures
+        renderer.take(config)
         renderer.backgroundOpacity = config.backgroundOpacity
-        renderer.paddingColor = config.windowPaddingColor
-        renderer.minimumContrast = config.minimumContrast
-        renderer.forceThemePalette = config.forceThemePalette
-        renderer.colorSpace = config.windowColorspace.cgColorSpace
-        renderer.cursorTrail = config.cursorTrail
-        renderer.trailStyle = config.cursorTrailStyle
-        renderer.forcedCursorStyle = config.cursorStyleForce ? TerminalRenderer.cursorStyle(config.cursorStyle) : nil
-        renderer.roundSelection = config.selectionRoundCorners
-        renderer.copyShine = config.copyShine
         // Effects are drawn at a moment of the snapshot's choosing.
         var now: CFTimeInterval = 1000
         renderer.clock = { now }

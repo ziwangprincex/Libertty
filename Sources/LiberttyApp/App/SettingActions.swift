@@ -26,6 +26,8 @@ struct SettingShape {
         case .slider(let range, let step, _), .stepper(let range, let step, _): (self.range, self.step) = (range, step)
         case .text, .custom, nil: break
         }
+        // The shader picker edits enablement and style together; the style still cycles on its own.
+        if key == "cursor-trail-style" { choices = TerminalRenderer.TrailStyle.allCases.map(\.rawValue) }
         // A setting with no control of its own is a switch if it takes true
         // and false and holds one of them.
         if onOff == nil, choices.isEmpty, range == nil, Self.takesBool(key) { onOff = ("true", "false") }

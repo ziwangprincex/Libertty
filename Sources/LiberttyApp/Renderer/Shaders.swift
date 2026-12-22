@@ -99,10 +99,11 @@ struct EffectInstance {
     float4 cd;         // corners 2 and 3
     float4 a;          // by kind
     float4 b;          // by kind
+    float4 cursorMask; // cursor rect in pixels; empty for non-cursor effects
     uint color;        // RGBA8
-    uint kind;         // 1 solid, 2 streak, 3 ring, 4 shine
+    uint kind;         // EffectInstance.Kind
     uint corners;      // shine: its rect's rounded corners (as RectInstance's)
-    uint pad0;
+    uint displayP3;
 };
 
 struct EffectOut {
@@ -112,9 +113,14 @@ struct EffectOut {
     float4 color;
     float4 a [[flat]];
     float4 b [[flat]];
+    float4 cursorMask [[flat]];
+    float4 ab [[flat]];
+    float4 cd [[flat]];
+    float2 viewport [[flat]];
     float2 size [[flat]];
     uint kind [[flat]];
     uint corners [[flat]];
+    uint displayP3 [[flat]];
 };
 
 vertex EffectOut effect_vertex(uint vid [[vertex_id]], uint iid [[instance_id]],
@@ -122,6 +128,14 @@ vertex EffectOut effect_vertex(uint vid [[vertex_id]], uint iid [[instance_id]],
                                constant Uniforms &u [[buffer(1)]]) {
     EffectInstance e = effects[iid];
     float2 p = vid == 0u ? e.ab.xy : vid == 1u ? e.ab.zw : vid == 2u ? e.cd.xy : e.cd.zw;
+    if (e.kind == 9u || e.kind == 10u) {
+        // Cover the whole hexagon, including its one-pixel antialiased boundary.
+        float2 lo = min(min(e.ab.xy, e.ab.zw), min(e.cd.xy, e.a.zw - e.b.xy));
+        float2 hi = max(max(e.ab.xy, e.ab.zw), max(e.cd.xy, e.a.zw + e.b.xy));
+        p = mix(lo - 1.0, hi + 1.0, corner(vid));
+    } else if (e.kind >= 5u && e.kind <= 8u) {
+        p += (2.0 * corner(vid) - 1.0) * u.viewport.y * 0.16;
+    }
     EffectOut out;
     out.position = to_clip(p + u.offset, u.viewport);
     out.px = p;
@@ -130,14 +144,14 @@ vertex EffectOut effect_vertex(uint vid [[vertex_id]], uint iid [[instance_id]],
     out.color = unpack_unorm4x8_to_float(e.color);
     out.a = e.a;
     out.b = e.b;
+    out.cursorMask = e.cursorMask;
+    out.ab = e.ab;
+    out.cd = e.cd;
+    out.displayP3 = e.displayP3;
+    out.viewport = u.viewport;
     out.kind = e.kind;
     out.corners = e.corners;
     return out;
-}
-
-static float3 hue(float h) {
-    float3 k = fract(float3(h) + float3(0.0, 2.0 / 3.0, 1.0 / 3.0)) * 6.0 - 3.0;
-    return clamp(abs(k) - 1.0, 0.0, 1.0);
 }
 
 // A rounded box's signed distance (negative inside), `half` its half size.
@@ -146,25 +160,61 @@ static float round_box(float2 p, float2 half_size, float r) {
     return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - r;
 }
 
+static float3 linear_srgb(float3 c) {
+    return select(pow((c + 0.055) / 1.055, 2.4), c / 12.92, c <= 0.04045);
+}
+
+// The cursor overlay is authored in sRGB regardless of the terminal's drawable.
+static float3 srgb_to_display_p3(float3 rgb) {
+    float3 c = linear_srgb(rgb);
+    float3 p = float3(dot(c, float3(0.822462, 0.177538, 0.0)),
+                      dot(c, float3(0.033194, 0.966806, 0.0)),
+                      dot(c, float3(0.017083, 0.072397, 0.910520)));
+    return select(1.055 * pow(p, 1.0 / 2.4) - 0.055, p * 12.92, p <= 0.0031308);
+}
+
+static float3 boost_chroma(float3 rgb, float factor) {
+    return mix(float3(dot(rgb, float3(0.299, 0.587, 0.114))), rgb, factor);
+}
+
+// Distance to the trail polygon, including coincident corners at the end of a jump.
+template <uint N>
+static float polygon_distance(float2 p, thread const float2 (&vertices)[N]) {
+    float nearest = INFINITY;
+    bool inside = false;
+    for (uint i = 0; i < N; ++i) {
+        float2 v = vertices[i], w = vertices[(i + 1u) % N];
+        float2 e = w - v, q = p - v;
+        float2 r = q - e * saturate(dot(q, e) / max(dot(e, e), 1e-8));
+        nearest = min(nearest, dot(r, r));
+        if ((v.y > p.y) != (w.y > p.y) && q.x < e.x * q.y / e.y) inside = !inside;
+    }
+    return (inside ? -1.0 : 1.0) * sqrt(nearest);
+}
+
+// Two successive mixes over the terminal, kept premultiplied until the final blend.
+static float4 glow_layer(float4 under, float3 rim, float3 body, float2 coverage) {
+    return mix(mix(under, float4(rim, 1), coverage.x), float4(body, 1), coverage.y);
+}
+
 fragment float4 effect_fragment(EffectOut in [[stage_in]]) {
     float alpha = in.color.a;
     float3 rgb = in.color.rgb;
+    if (all(in.px >= in.cursorMask.xy) && all(in.px < in.cursorMask.xy + in.cursorMask.zw)) return float4(0);
     switch (in.kind) {
-    case 2u: {
-        // A streak from a.xy (its tail) to a.zw (its head), b.x wide at the
-        // tail and b.y at the head, brighter toward the head; b.z its
-        // strength; b.w >= 0: in every color, starting from that hue.
-        float2 axis = in.a.zw - in.a.xy;
-        float len = max(length(axis), 0.001);
-        float2 n = axis / len;
-        float2 v = in.px - in.a.xy;
-        float along = dot(v, n);
-        float t = clamp(along / len, 0.0, 1.0);
-        float across = abs(dot(v, float2(-n.y, n.x)));
-        float half_width = mix(in.b.x, in.b.y, t) * 0.5;
-        float edge = clamp(half_width - across + 0.5, 0.0, 1.0) * clamp(along + 0.5, 0.0, 1.0) * clamp(len - along + 0.5, 0.0, 1.0);
-        alpha = in.b.z * edge * t * t;
-        if (in.b.w >= 0.0) rgb = hue(in.b.w + (1.0 - t) * 0.85);
+    case 2u: { // Comet. Its soft head still glows when the tail catches up.
+        float age = in.b.z;
+        float2 head = in.a.zw;
+        float2 axis = (head - in.a.xy) * pow(1.0 - age, 3.0);
+        float t = saturate(1.0 + dot(in.px - head, axis) / max(dot(axis, axis), 0.0001));
+        float d = distance(in.px, head - axis * (1.0 - t));
+        float radius = max(1.0, in.b.y * 0.84 * mix(0.2, 1.0, t));
+        float headRadius = max(1.0, in.b.y * 0.84);
+        float2 r = float2(d / radius, distance(in.px, head) / headRadius);
+        float2 core = 1.0 - smoothstep(0.35, 1.0, r);
+        float2 glow = core + 0.55 * exp(-r * r * 0.2);
+        alpha = saturate(max(t * glow.x, glow.y) * (1.0 - age));
+        rgb = mix(rgb, float3(1), 0.25 * max(core.x, core.y));
         break;
     }
     case 3u: {
@@ -183,9 +233,72 @@ fragment float4 effect_fragment(EffectOut in [[stage_in]]) {
         alpha = in.a.w * band * band * shape_coverage(in.local, in.size, in.corners, 0u);
         break;
     }
+    case 5u: // Blaze
+    case 6u: // Blaze (Tapered)
+    case 7u: // Blaze (No Trail)
+    case 8u: { // Frozen
+        float2 axis = in.a.zw - in.a.xy;
+        float travel = max(length(axis), 0.001);
+        float box = round_box(in.px - in.a.zw, in.b.xy, 0.0);
+        float scale = in.viewport.y * 0.5;
+        float3 accent = in.kind == 8u ? float3(0, 0, 1) : linear_srgb(rgb * 0.6);
+        float3 center = in.kind == 8u ? float3(0.502, 0.98, 1) : linear_srgb(rgb);
+        if (in.kind == 5u) {
+            accent = boost_chroma(accent, 1.5);
+            center = boost_chroma(center, 1.5);
+        }
+        float4 glow = float4(0);
+        if (in.kind != 7u) {
+            float2 edge = float2(axis.x * axis.y < 0.0 ? in.b.x : -in.b.x, in.b.y);
+            float2 polygon[] = {in.a.zw + edge, in.a.zw - edge, in.a.xy - edge, in.a.xy + edge};
+            if (in.kind == 6u) {
+                polygon[2] = polygon[1];
+                polygon[1] = in.a.zw + select(-in.b.xy, in.b.xy, axis > 0.0);
+                polygon[3] = in.a.xy;
+            }
+            float dist = polygon_distance(in.px, polygon) / scale + 0.007;
+            float2 coverage = smoothstep(0.0, 1.0, float2(0.007, 0.006) / max(dist, 1e-8));
+            glow = glow_layer(glow, accent, center, coverage);
+        }
+        float halo = smoothstep(0.0, 1.0, 0.004 / max(box / scale + 0.002, 1e-8));
+        glow = glow_layer(glow, accent, center, float2(halo));
+        rgb = glow.rgb / max(glow.a, 1e-8);
+        float reach = travel * pow(1.0 - in.b.z, 3.0);
+        alpha = glow.a * smoothstep(0.0, 1.0, reach / max(box, 1e-8));
+        break;
+    }
+    case 9u: // Rainbow plasma
+    case 10u: { // Gradient, cycling through gold, mint and blue
+        float2 tip = in.cd.zw, opposite = 2.0 * in.a.zw - tip;
+        float2 outline[] = {in.ab.xy, in.ab.zw, float2(tip.x, opposite.y), tip,
+                            float2(opposite.x, tip.y), in.cd.xy};
+        alpha = 1.0 - smoothstep(-1.0, 1.0, polygon_distance(in.px, outline));
+        if (alpha == 0.0) return float4(0);
+        float2 uv = (in.position.xy * 2.0 - in.viewport) / in.viewport.y;
+        uv.y = -uv.y;
+        float time = in.b.w;
+        if (in.kind == 9u) {
+            float wave = sin(uv.x * 10.0 + time) + sin(uv.y * 10.0 + time * 4.5)
+                       + sin((uv.x + uv.y) * 10.0 + time * 0.5) + sin(length(uv) * 10.0 + time * 2.0);
+            rgb = 0.5 + 0.5 * sin(wave * (6.28 / 4.0) + float3(0, 2.09, 4.18));
+            rgb *= 1.0 - smoothstep(0.0, max(distance(in.a.xy, in.a.zw), 0.001), distance(in.px, in.a.zw));
+        } else {
+            const float3 colors[] = {float3(1, 0.843, 0), float3(0.216, 1, 0.58), float3(0, 0.663, 1)};
+            float band = fract((uv.y + 1.0) * 0.5 * sin(time)) * 3.0;
+            uint index = uint(band) % 3u;
+            rgb = mix(colors[index], colors[(index + 1u) % 3u], fract(band));
+        }
+        rgb = saturate(boost_chroma(rgb, 1.8));
+        break;
+    }
+    case 11u: // Warp and Sweep use the linearized cursor color.
+        rgb = linear_srgb(rgb);
+        break;
     default:
         break;  // solid
     }
+    rgb = saturate(rgb);
+    if (in.displayP3 != 0u) rgb = srgb_to_display_p3(rgb);
     return float4(rgb * alpha, alpha);
 }
 

@@ -203,13 +203,17 @@ struct SettingsRow: View {
             case .segmented(let options):
                 PickerRow(model: model, item: item, options: options, segmented: true)
             case .popup(let options):
-                PickerRow(model: model, item: item, options: options, segmented: false)
+                if item.key != "cursor-style-blink" || model.config.cursorBlinkSpeed == .program {
+                    PickerRow(model: model, item: item, options: options, segmented: false)
+                }
             case .tiles:
                 TilesRow(model: model, items: [item])
             case .slider(let range, let step, let percent):
                 SliderRow(model: model, item: item, range: range, step: step, percent: percent)
             case .stepper(let range, let step, let unit):
-                StepperRow(model: model, item: item, range: range, step: step, unit: unit)
+                if item.key != "cursor-blink-interval" || [.custom, .program].contains(model.config.cursorBlinkSpeed) {
+                    StepperRow(model: model, item: item, range: range, step: step, unit: unit)
+                }
             case .text(let placeholder):
                 TextRow(model: model, item: item, placeholder: placeholder)
             case .custom:
@@ -525,6 +529,20 @@ struct CustomRow: View {
             }
         case "font-preview":
             FontPreview(config: model.config)
+        case "cursor-shader":
+            Picker(selection: Binding(get: { model.config.cursorTrail ? model.config.cursorTrailStyle.rawValue : "off" },
+                                      set: { value in
+                let style = TerminalRenderer.TrailStyle(rawValue: value)
+                model.problems[item.id] = ConfigStore.shared.setCursorShader(style) ? nil : L10n.t("Couldn't save cursor settings.")
+            })) {
+                Text(L10n.t("Off")).tag("off")
+                ForEach(TerminalRenderer.TrailStyle.allCases, id: \.self) { style in
+                    Text(L10n.t(style.title)).tag(style.rawValue)
+                }
+            } label: { RowLabel(model: model, item: item) }
+            .pickerStyle(.menu)
+            .accessibilityLabel(item.title)
+            .probeAnchor(item.title, value: model.config.cursorTrail ? L10n.t(model.config.cursorTrailStyle.title) : L10n.t("Off"))
         case "cursor-preview":
             CursorPreview(config: model.config)
         case "font-family":
@@ -905,52 +923,6 @@ struct FontPreview: View {
         .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.primary.opacity(0.12)))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(L10n.t("Typography preview: regular, bold, and italic terminal text."))
-    }
-}
-
-/// Rex's cursor preview (Terminal ▸ Cursor): the cursor as these settings
-/// draw it — its shape, thickness and corners — after a line of text, in
-/// the theme's colors.
-struct CursorPreview: View {
-    let config: Config
-
-    var body: some View {
-        let theme = config.resolvedTheme
-        let thickness = max(1, CGFloat(config.cursorThickness))
-        HStack(spacing: 2) {
-            Text("~/libertty $ ls").font(Font(SettingsFonts.font(config.fontFamily, 13)))
-                .foregroundStyle(Color(theme.foreground.nsColor))
-            cursorView(Color(theme.cursor.nsColor), thickness: thickness)
-        }
-        .padding(.horizontal, 12)
-        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color(theme.background.nsColor)))
-        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.primary.opacity(0.12)))
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(L10n.t("Cursor preview"))
-    }
-
-    @ViewBuilder private func cursorView(_ color: Color, thickness: CGFloat) -> some View {
-        let cell = CGSize(width: 8, height: 17)
-        let radius: CGFloat = config.cursorRounded ? min(cell.width, cell.height) * 0.22 : 0
-        switch config.cursorStyle {
-        case .block:
-            RoundedRectangle(cornerRadius: radius, style: .continuous).fill(color).frame(width: cell.width, height: cell.height)
-        case .bar:
-            RoundedRectangle(cornerRadius: config.cursorRounded ? thickness / 2 : 0, style: .continuous)
-                .fill(color).frame(width: min(thickness, cell.width), height: cell.height)
-        case .underline:
-            VStack(spacing: 0) {
-                Spacer(minLength: 0)
-                RoundedRectangle(cornerRadius: config.cursorRounded ? thickness / 2 : 0, style: .continuous)
-                    .fill(color).frame(width: cell.width, height: min(thickness, cell.height))
-            }
-            .frame(width: cell.width, height: cell.height)
-        case .block_hollow:
-            RoundedRectangle(cornerRadius: radius, style: .continuous)
-                .strokeBorder(color, lineWidth: min(thickness, min(cell.width, cell.height) / 2))
-                .frame(width: cell.width, height: cell.height)
-        }
     }
 }
 

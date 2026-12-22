@@ -4,8 +4,8 @@ import AppKit
 /// palette; 16–255 are the standard xterm cube and gray ramp.
 struct Theme: Equatable {
     var name: String
-    var background: RGB
-    var foreground: RGB
+    var background: RGB { didSet { if oldValue != background { rexSurfaces = nil } } }
+    var foreground: RGB { didSet { if oldValue != foreground { rexSurfaces = nil } } }
     var cursor: RGB
     var selection: RGB
     var ansi: [RGB]  // 16 entries
@@ -19,6 +19,7 @@ struct Theme: Equatable {
     var paletteHarmonious = false
     /// Colors 16–255 set one by one, over the generated (or xterm's) ones.
     var extendedPalette: [Int: RGB] = [:]
+    var rexSurfaces: Surfaces?
 
     var isDark: Bool {
         let b = background
@@ -344,6 +345,7 @@ enum RexThemes {
     private struct Item: Decodable {
         let name: String
         let source: Source
+        let cssVariables: [String: String]?
     }
 
     private struct Source: Decodable {
@@ -390,6 +392,7 @@ enum RexThemes {
             t.selectionForeground = item.source.selectionForeground.flatMap { RGB(string: $0) }
             t.paletteGenerate = item.source.paletteGenerate ?? false
             t.paletteHarmonious = item.source.paletteHarmonious ?? false
+            if let css = item.cssVariables { t.rexSurfaces = Surfaces(css: css, dark: t.isDark) }
             return t
         }
     }

@@ -374,10 +374,26 @@ struct Config: Equatable {
     var fontThickenStrength = 255
     /// A short fading trail behind the cursor as it moves.
     var cursorTrail = false
-    /// What the trail looks like (Rex's cursor effects): fade, smear, comet, ripple or rainbow.
+    /// The selected cursor shader, remembered when effects are off.
     var cursorTrailStyle = TerminalRenderer.TrailStyle.fade
     /// Milliseconds between the cursor's blinks, on and off (Rex's blink speed).
     var cursorBlinkInterval = 600
+    enum BlinkSpeed: String, CaseIterable {
+        case program, off, slow, normal, fast, custom
+        var title: String { self == .program ? "As programs ask" : rawValue.capitalized }
+    }
+    var cursorBlinkSpeed = BlinkSpeed.program
+    var effectiveBlinkInterval: Int {
+        switch cursorBlinkSpeed {
+        case .slow: 1000
+        case .normal: 600
+        case .fast: 350
+        case .program, .off, .custom: cursorBlinkInterval
+        }
+    }
+    var defaultCursorBlinks: Bool {
+        cursorBlinkSpeed == .program ? cursorStyleBlink ?? true : cursorBlinkSpeed != .off
+    }
     /// `cursor-style` whatever shape a program asks for (DECSCUSR) — Rex's Force Cursor Style.
     var cursorStyleForce = false
     /// Rex's Cursor Thickness: 0.5 to 3 pixels — a bar or underline cursor's
@@ -659,7 +675,8 @@ struct Config: Equatable {
         ("font-thicken", "Draw text with a heavier stroke, as Ghostty's font-thicken does: thin fonts on a low-resolution screen read better."),
         ("font-thicken-strength", "How much heavier font-thicken draws, 0 to 255 (default 255)."),
         ("cursor-trail", "A short trail fades behind the cursor as it moves, so a jump is easy to follow. Off while Reduce Motion is on."),
-        ("cursor-trail-style", "What cursor-trail draws when the cursor jumps: fade (copies of the cursor fading behind it, the default), smear (the cursor stretches to its new place), comet (a tapering tail), ripple (its outline grows and fades where it lands) or rainbow (a tail in every color)."),
+        ("cursor-trail-style", "The effect drawn when cursor-trail is on. Choose " + TerminalRenderer.TrailStyle.allCases.map(\.rawValue).joined(separator: ", ") + ". Default fade."),
+        ("cursor-blink-speed", "Cursor blink speed. Off keeps the cursor steady. Slow, normal and fast use 1000, 600 and 350 ms. Custom uses cursor-blink-interval. The default, program, follows cursor-style-blink and cursor-blink-interval."),
         ("cursor-blink-interval", "How long the blinking cursor stays on, and off: 100 to 2000 milliseconds (default 600; 1000 is slow, 350 fast)."),
         ("cursor-style-force", "Always draw cursor-style: programs asking for another shape (an editor's bar in insert mode, DECSCUSR) are ignored. Whether the cursor blinks is still theirs to say."),
         ("cursor-thickness", "The cursor's stroke in pixels, 0.5 to 3 (default 1.5): the width of a bar or underline cursor, and the edge of a block or hollow cursor (Rex's Cursor Thickness)."),
@@ -839,6 +856,7 @@ struct Config: Equatable {
         case "font-thicken-strength": return [String(fontThickenStrength)]
         case "cursor-trail": return [String(cursorTrail)]
         case "cursor-trail-style": return [cursorTrailStyle.rawValue]
+        case "cursor-blink-speed": return [cursorBlinkSpeed.rawValue]
         case "cursor-blink-interval": return [String(cursorBlinkInterval)]
         case "cursor-style-force": return [String(cursorStyleForce)]
         case "cursor-thickness": return [num(cursorThickness)]
@@ -1412,8 +1430,14 @@ struct Config: Equatable {
             guard let x = bool() else { return "true or false" }; cursorTrail = x
         case "cursor-trail-style":
             if reset { cursorTrailStyle = defaults.cursorTrailStyle; return nil }
-            guard let x = TerminalRenderer.TrailStyle(rawValue: v.lowercased()) else { return "fade, smear, comet, ripple or rainbow" }
+            guard let x = TerminalRenderer.TrailStyle(rawValue: v.lowercased().replacingOccurrences(of: "_", with: "-")) else {
+                return TerminalRenderer.TrailStyle.allCases.map(\.rawValue).joined(separator: ", ")
+            }
             cursorTrailStyle = x
+        case "cursor-blink-speed":
+            if reset { cursorBlinkSpeed = defaults.cursorBlinkSpeed; return nil }
+            guard let speed = BlinkSpeed(rawValue: v.lowercased()) else { return "program, off, slow, normal, fast or custom" }
+            cursorBlinkSpeed = speed
         case "cursor-blink-interval":
             if reset { cursorBlinkInterval = defaults.cursorBlinkInterval; return nil }
             guard let x = int(100...2000) else { return "milliseconds, 100 to 2000" }; cursorBlinkInterval = x
@@ -1799,15 +1823,25 @@ final class ConfigStore {
         // One line each, whoever writes it (Config.lineProblem).
         if let value, Config.lineProblem(key + value) != nil { return }
         if key == "font-family" { return setPrimaryFont(value ?? "") }
+        edit { Self.replace(key, with: value, in: &$0) }
+    }
+
+    /// One selection in Settings updates the two existing trail keys in one file write.
+    func setCursorShader(_ style: TerminalRenderer.TrailStyle?) -> Bool {
         edit { lines in
-            if let i = lines.firstIndex(where: { Self.key(of: $0) == key }) {
-                if let value { lines[i] = "\(key) = \(value)" } else { lines.remove(at: i) }
-                // A key set twice: the first now wins; drop the stale later ones.
-                lines = lines.enumerated().filter { $0.offset <= i || Self.key(of: $0.element) != key }.map(\.element)
-                if value == nil { lines.removeAll { Self.key(of: $0) == key } }
-            } else if let value {
-                Self.append("\(key) = \(value)", to: &lines)
-            }
+            Self.replace("cursor-trail", with: style == nil ? "false" : "true", in: &lines)
+            if let style { Self.replace("cursor-trail-style", with: style.rawValue, in: &lines) }
+        }
+    }
+
+    private static func replace(_ key: String, with value: String?, in lines: inout [String]) {
+        if let i = lines.firstIndex(where: { Self.key(of: $0) == key }) {
+            if let value { lines[i] = "\(key) = \(value)" } else { lines.remove(at: i) }
+            // A key set twice: the first now wins; drop the stale later ones.
+            lines = lines.enumerated().filter { $0.offset <= i || Self.key(of: $0.element) != key }.map(\.element)
+            if value == nil { lines.removeAll { Self.key(of: $0) == key } }
+        } else if let value {
+            Self.append("\(key) = \(value)", to: &lines)
         }
     }
 

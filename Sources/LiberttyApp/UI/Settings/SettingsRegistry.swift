@@ -324,6 +324,8 @@ enum SettingsRegistry {
             item(.terminal, "Cursor", "Cursor style", "cursor-style", .popup(options([
                 ("Block", "block"), ("Bar", "bar"), ("Underline", "underline"), ("Hollow Block", "block_hollow"),
             ]))),
+            item(.terminal, "Cursor", "Blink speed", "cursor-blink-speed",
+                 .popup(options(Config.BlinkSpeed.allCases.map { ($0.title, $0.rawValue) })), keywords: "cursor blink rate flashing steady"),
             item(.terminal, "Cursor", "Blinking", "cursor-style-blink", .popup(options([("As programs ask", ""), ("Blink", "true"), ("Steady", "false")])),
                  keywords: "cursor blink"),
             item(.terminal, "Cursor", "Blink interval", "cursor-blink-interval", .stepper(100...2000, step: 50, unit: "ms"),
@@ -339,11 +341,9 @@ enum SettingsRegistry {
             bool(.terminal, "Cursor", "Smooth cursor movement", "cursor-smooth",
                  help: "Glide the cursor between cells instead of jumping. Off while Reduce Motion is on.",
                  keywords: "cursor glide slide animate animation motion ease jump caret"),
-            bool(.terminal, "Cursor", "Cursor trail", "cursor-trail",
-                 help: "A short trail fades behind the cursor as it moves. Off while Reduce Motion is on.", keywords: "animation effect"),
-            item(.terminal, "Cursor", "Trail style", "cursor-trail-style", .popup(options([
-                ("Fade out", "fade"), ("Smear", "smear"), ("Comet", "comet"), ("Ripple", "ripple"), ("Rainbow", "rainbow"),
-            ])), help: "What the trail looks like when the cursor jumps.", keywords: "cursor trail effect animation shader"),
+            custom(.terminal, "Cursor", "Cursor shader", id: "cursor-shader", keys: ["cursor-trail-style", "cursor-trail"],
+                   help: "Choose an effect to play when the cursor moves. Off while Reduce Motion is on.",
+                   keywords: "cursor shaders trail effect animation " + TerminalRenderer.TrailStyle.allCases.map(\.rawValue).joined(separator: " ")),
             bool(.terminal, "Cursor", "Click to move the cursor", "cursor-click-to-move",
                  help: "A click in the command you're typing moves the cursor there.", keywords: "prompt click arrow"),
             item(.terminal, "Keyboard", "Option key", "macos-option-as-alt", .popup(options([

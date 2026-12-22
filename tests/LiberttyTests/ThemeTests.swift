@@ -158,6 +158,23 @@ struct ThemeTests {
         #expect(library.entry(for: "Probe Dusk") == nil)
     }
 
+    @Test func rexInterfaceColorsFollowTheSourceUntilEdited() throws {
+        let data = try Data(contentsOf: Self.rexFixture)
+        var items = try #require(JSONSerialization.jsonObject(with: data) as? [[String: Any]])
+        items[0]["cssVariables"] = ["--super-bg": "12 14 17", "--super-raised": "30 32 35",
+            "--super-border": "46 49 53", "--super-border-strong": "66 69 73", "--super-text": "208 216 224",
+            "--super-text-secondary": "130 135 140", "--super-text-tertiary": "102 106 111",
+            "--super-hover": "rgb(208 216 224 / 0.042)", "--super-control": "rgb(208 216 224 / 0.021)",
+            "--super-selected": "rgb(208 216 224 / 0.073)"]
+        var theme = try #require(RexThemes.parse(try JSONSerialization.data(withJSONObject: items)).first)
+        #expect(theme.surfaces.canvas == RGB(12, 14, 17))
+        #expect(abs(theme.surfaces.selected.alphaComponent - 0.073) < 0.00001)
+        theme.cursor = RGB(255, 255, 255)
+        #expect(theme.rexSurfaces != nil)
+        theme.background = RGB(255, 255, 255)
+        #expect(theme.rexSurfaces == nil && !theme.surfaces.isDark)
+    }
+
     @Test func yourThemesWinOverRexs() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("rex-\(UUID())")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
