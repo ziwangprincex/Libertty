@@ -17,9 +17,6 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         window.title = "Settings"
         window.titleVisibility = .hidden
         window.toolbarStyle = .unified
-        // The page's canvas up to the top, as in Rex: no bar across it.
-        window.titlebarAppearsTransparent = true
-        window.titlebarSeparatorStyle = .none
         window.isReleasedWhenClosed = false
         window.collectionBehavior.insert(.fullScreenNone)
         window.contentMinSize = NSSize(width: 740, height: 420)
@@ -92,28 +89,28 @@ struct SettingsView: View {
                 .navigationSplitViewColumnWidth(215)
         } detail: {
             SettingsDetail(model: model)
+                .clipped()
                 .scrollContentBackground(.hidden)
                 .background(Color(surfaces.canvas))
-                .toolbarBackground(.hidden, for: .windowToolbar)
+                .toolbarBackground(Color(surfaces.canvas), for: .windowToolbar)
+                .toolbarBackground(.visible, for: .windowToolbar)
                 .toolbar {
-                    ToolbarItem(placement: .navigation) {
-                        ControlGroup {
-                            Button { model.goBack() } label: { LineIcons.view("chevron.left", size: 15) }
-                                .disabled(!model.canGoBack)
-                                .help(L10n.t("Go to the previous Settings page"))
-                                .accessibilityLabel(L10n.t("Back"))
-                            Button { model.goForward() } label: { LineIcons.view("chevron.right", size: 15) }
-                                .disabled(!model.canGoForward)
-                                .help(L10n.t("Go to the next Settings page"))
-                                .accessibilityLabel(L10n.t("Forward"))
-                        }
-                        .controlGroupStyle(.navigation)
-                    }
                     ToolbarItem(placement: .navigation) {
                         Text(model.title)
                             .font(.system(size: 15, weight: .semibold))
+                            .padding(.leading, 24)
                             .accessibilityLabel(L10n.t("Settings page"))
                             .accessibilityValue(model.title)
+                    }
+                    ToolbarItemGroup(placement: .primaryAction) {
+                        Button(L10n.t("Back"), systemImage: "chevron.left", action: model.goBack)
+                            .disabled(!model.canGoBack)
+                            .help(L10n.t("Go to the previous Settings page"))
+                            .accessibilityLabel(L10n.t("Back"))
+                        Button(L10n.t("Forward"), systemImage: "chevron.right", action: model.goForward)
+                            .disabled(!model.canGoForward)
+                            .help(L10n.t("Go to the next Settings page"))
+                            .accessibilityLabel(L10n.t("Forward"))
                     }
                 }
         }

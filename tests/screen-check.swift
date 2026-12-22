@@ -291,6 +291,41 @@ scenario("classic-light", config: ["window-theme = light"], seam: true)
 scenario("tabs-above", config: ["window-theme = dark", "tab-bar = top"])
 scenario("active-border", config: ["window-theme = dark", "active-border = true"])
 
+/// The form scrolls independently of the Settings title and its background.
+func checkSettingsScroll(_ window: Shown, before: URL, notes: inout [String]) {
+    guard let settings = all(ax, { role($0) == "AXWindow" && attr($0, kAXTitleAttribute) as? String == "Settings" }).first,
+          let title = all(settings, { label($0) == "Settings page" }).first,
+          let bar = all(settings, { role($0) == "AXScrollBar" && frame($0).height > frame($0).width })
+            .max(by: { frame($0).midX < frame($1).midX }),
+          AXUIElementSetAttributeValue(bar, kAXValueAttribute as CFString, 0.4 as CFNumber) == .success
+    else { return check(false, "Settings: could not scroll the detail page", into: &notes) }
+    front { windows().contains { $0.id == window.id && abs($0.frame.width - window.frame.width) < 2 } }
+    guard let after = capture(window, as: "settings-scrolled"),
+          let firstData = try? Data(contentsOf: before), let secondData = try? Data(contentsOf: after),
+          let top = NSBitmapImageRep(data: firstData), let scrolled = NSBitmapImageRep(data: secondData),
+          top.pixelsWide == scrolled.pixelsWide, top.pixelsHigh == scrolled.pixelsHigh
+    else { return check(false, "Settings: could not capture the scrolled page", into: &notes) }
+    let titleRect = frame(title).offsetBy(dx: -window.frame.minX, dy: -window.frame.minY)
+    let scale = CGFloat(top.pixelsWide) / window.frame.width
+    // Include the blank space beside the title, where form rows used to show through.
+    let xRange = Int(titleRect.minX)..<Int(window.frame.width - 90)
+    func changed(_ yRange: Range<Int>) -> Int {
+        var count = 0
+        for y in yRange {
+            for x in stride(from: xRange.lowerBound, to: xRange.upperBound, by: 3) {
+                let px = Int(CGFloat(x) * scale), py = Int(CGFloat(y) * scale)
+                if let a = pixel(top, px, py), let b = pixel(scrolled, px, py),
+                   zip(a, b).contains(where: { abs($0 - $1) > 12 }) { count += 1 }
+            }
+        }
+        return count
+    }
+    let moved = changed(Int(window.frame.height * 0.3)..<Int(window.frame.height * 0.5))
+    check(moved > 20, "Settings: the form moved when scrolled", into: &notes)
+    let header = changed(Int(titleRect.minY)..<Int(titleRect.maxY))
+    check(header <= 3, "Settings: scrolling kept the title area clear (\(header) changed samples)", into: &notes)
+}
+
 /// A window the app opens from its menu: on screen and within its visible part.
 func panel(_ name: String, menu: String, title: String, close: String?) {
     guard only?.contains(name) ?? true else { return }
@@ -303,7 +338,10 @@ func panel(_ name: String, menu: String, title: String, close: String?) {
     front { (windows().first { $0.title == title }?.frame.width ?? 0) >= 400 }
     let w = windows().first { $0.title == title }
     onStage(w, title, notes: &notes)
-    if let w, let file = capture(w, as: name) { shots.append((name, file, notes)) }
+    if let w, let file = capture(w, as: name) {
+        if name == "settings" { checkSettingsScroll(w, before: file, notes: &notes) }
+        shots.append((name, file, notes))
+    }
     // Closed again: by its own button, else its window's.
     if let close, let button = all(ax, { role($0) == "AXButton" && label($0) == close }).first {
         AXUIElementPerformAction(button, kAXPressAction as CFString)

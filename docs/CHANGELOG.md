@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.20
+
+> Settings page titles now line up with the settings below them and stay readable as you scroll.
+
+- In Settings, scrolling a long page such as Terminal keeps its rows below the title bar. Back and Forward sit beside the page title.
+
 ## 0.7.19
 
 > Try nine cursor effects in Settings, including Rainbow, Comet and Frozen. The preview lets you click anywhere in the sample to move the cursor.
