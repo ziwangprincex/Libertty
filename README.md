@@ -168,6 +168,10 @@ libertty +target resolve @build
 libertty +session inspect @build --json
 libertty +block capture @build --scrollback
 libertty +run --no-focus --wait -- make test
+libertty +run --block @build --split below --ratio 30 --json -- tail -f build.log
+libertty +block types --json
+libertty +skill status --json
+libertty +skill show
 libertty +cp build.log devbox:/tmp/
 libertty +open --host devbox /tmp/build.log
 libertty +zoom ID --on                    # --off restores the split, omit both to toggle
@@ -198,6 +202,10 @@ confirmation and Undo. `+tab move ID --to N` counts from 1 inside the workspace.
 `+run` prints the session ID. `--wait` returns the program's exit code. Arguments after `--` are literal.
 Run `sh -c` explicitly for shell pipelines and redirection. When the local app is running the session
 opens in a tab by default. Use `--no-focus` to run detached or `--split ID` to run beside a pane.
+
+`+skill show` prints the built-in agent guide. `+skill status --json` checks guide and hook installation
+and reports changes. `+skill setup` and `+skill remove` reuse the confirmations and backups from
+`+agent-setup`. Add `--dry-run` to preview changes.
 
 `+cp` uses the system `scp` over SFTP for uploads and downloads, including recursive copies with `-r`.
 Existing files may be overwritten. `+open --host` shows a read-only local snapshot with no writeback.

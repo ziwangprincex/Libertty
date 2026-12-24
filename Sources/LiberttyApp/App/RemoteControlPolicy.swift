@@ -38,6 +38,10 @@ enum RemoteControlPolicy {
         if command == "+tab" || command == "+window" {
             return ["list", "ls", "inspect"].contains(args.first ?? "") ? nil : message
         }
+        if command == "+skill" {
+            return ["setup", "remove"].contains(args.first ?? "") && !args.contains("--dry-run") ? message : nil
+        }
+        if command == "+agent-setup" { return args.contains("--dry-run") ? nil : message }
         if command == "+api" { return APICLI.drives(args) ? message : nil }
         if command == "+daemon" {
             let sub = args.first { !$0.hasPrefix("-") }
@@ -51,7 +55,7 @@ enum RemoteControlPolicy {
             // A forward opens a port on this Mac and may open a page:
             // driving. Listing what's forwarded is reading.
             let sub = args.first { !$0.hasPrefix("-") }
-            return sub == "ls" || sub == nil ? nil : message
+            return sub == "ls" || sub == "list" || sub == nil ? nil : message
         }
         if command == "+import-ghostty" {
             // What it would add: reading; adding it: driving.

@@ -7,7 +7,7 @@ enum ResourceCLI {
     static let groups: [String: [String: String]] = [
         "+session": ["list": "+list-sessions", "ls": "+list-sessions", "inspect": "+inspect", "new": "+new-session",
                      "rename": "+rename-session", "kill": "+kill-session", "attach": "+attach", "wait": "+wait"],
-        "+block": ["list": "+list-sessions", "ls": "+list-sessions", "inspect": "+inspect", "focus": "+focus",
+        "+block": ["types": "+block-types", "list": "+list-sessions", "ls": "+list-sessions", "inspect": "+inspect", "focus": "+focus",
                    "new": "+run", "split": "+split", "capture": "+capture", "send": "+send", "send-key": "+send-key",
                    "zoom": "+zoom", "move": "+move-pane", "swap": "+swap-pane", "resize": "+resize-pane",
                    "kill": "+kill-session", "wait": "+wait", "ports": "+ports"],
@@ -178,24 +178,55 @@ struct RunRequest {
     var options: [String] = []
     var wait = false
     var focus = true
+    var json = false
     var split: String?
     let command: String
 
-    init(_ args: [String]) throws {
-        let usage = AutomationAPI.Usage("usage: libertty +run [--wait] [--no-focus] [--cwd DIR] [--env NAME=VALUE] [--label NAME] [--split TARGET] -- PROGRAM [ARG...]")
+    init(_ args: [String], current: String? = ResourceCLI.currentSession) throws {
+        let usage = AutomationAPI.Usage("usage: libertty +run [--wait] [--json] [--no-focus] [--cwd DIR] [--env NAME=VALUE] [--label NAME] [--split TARGET|DIRECTION [--block TARGET] [--ratio PERCENT] [--keep-open]] -- PROGRAM [ARG...]")
         var words = args[...]
+        var placement: String?, anchor: String?, ratio: Int?, keep = false
+        let directions = ["right": "--right", "left": "--left", "above": "--up", "below": "--down",
+                          "up": "--up", "down": "--down"]
         while let flag = words.popFirst() {
             switch flag {
             case "--wait": wait = true
-            case "--no-focus": focus = false
-            case "--cwd", "--label", "--env":
+            case "--json": json = true
+            case "--no-focus", "--focus=false": focus = false
+            case "--focus", "--focus=true": focus = true
+            case "--keep-open": keep = true
+            case "--cwd", "-c", "--label", "--env":
                 guard let value = words.popFirst(), !value.isEmpty else { throw usage }
-                options += [flag, value]
+                options += [flag == "-c" ? "--cwd" : flag, value]
+            case "-b", "--block":
+                guard anchor == nil, let value = words.popFirst(), !value.isEmpty, !value.hasPrefix("-") else { throw usage }
+                anchor = value
+            case "--ratio":
+                guard let value = words.popFirst(), let n = Int(value), (10...90).contains(n), ratio == nil else { throw usage }
+                ratio = n
             case "--split":
-                guard split == nil, let value = words.popFirst(), !value.isEmpty, !value.hasPrefix("-") else { throw usage }
-                split = value
+                guard placement == nil, let value = words.popFirst(), !value.isEmpty, !value.hasPrefix("-") else { throw usage }
+                placement = value
+            case let value where value.hasPrefix("--split="):
+                let direction = String(value.dropFirst("--split=".count))
+                guard placement == nil, directions[direction] != nil else { throw usage }
+                placement = direction
             case "--", "-e":
                 guard let program = words.first, !program.isEmpty, !program.hasPrefix("-") else { throw usage }
+                if let placement {
+                    if let direction = directions[placement] {
+                        guard let target = anchor ?? current else {
+                            throw AutomationAPI.Usage("give --block TARGET outside a Libertty pane or with --host")
+                        }
+                        split = target
+                        options.append(direction)
+                    } else {
+                        guard anchor == nil else { throw usage }
+                        split = placement
+                    }
+                    if let ratio { options += ["--ratio", String(ratio)] }
+                    if keep { options.append("--keep-open") }
+                } else if anchor != nil || ratio != nil || keep { throw usage }
                 command = "exec " + words.map(RemoteHost.quote).joined(separator: " ")
                 return
             default: throw usage

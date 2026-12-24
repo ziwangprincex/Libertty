@@ -7,7 +7,8 @@
 - Settings opens on Interface. General groups app preferences. Customize Tabs, Customize Panes and Advanced Font Settings have their own pages. Search by title or config key and press Return to highlight a control. Existing config keys and shortcuts still work.
 - Use `+tab` or `+window` to list, inspect, create, rename, select, move or close a tab by session. Closing follows the app’s confirmation and Undo behavior. `+zoom --on` and `--off` control a split explicitly. Layout queries avoid redundant session lookups.
 - Select a session by label, creation order or 4–7 leading or trailing ID digits. Ambiguous selectors fail. `+session`, `+block`, `+client` and `+config` group related commands. `+whoami` shows the current session.
-- `+run --wait -- PROGRAM ARG...` prints a session ID and returns the program’s exit code. Add `--split TARGET` to run beside a pane. Arguments after `--` stay literal.
+- `+run --wait -- PROGRAM ARG...` prints a session ID and returns the program’s exit code. Use `--block TARGET --split below --ratio 30` to give it 30% of the split. Arguments after `--` stay literal.
+- `+skill status` checks agent guides and hooks. `+skill show` prints the current guide. Setup and removal use the same confirmations and backups as `+agent-setup`. `+block types` lists built-in block types. `+completion` and `+fwd` are aliases for `+completions` and `+forward`.
 - `+cp` transfers files in either direction over SFTP. `+open --host HOST FILE` downloads a read-only preview to this Mac.
 - `+api list/describe/call` shares 24 methods with Lua’s `libertty.call`, including tab and pane operations. Both reject unknown arguments and invalid types. Existing scripts that passed extra options should remove them.
 

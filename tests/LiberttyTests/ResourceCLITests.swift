@@ -61,6 +61,21 @@ struct ResourceCLITests {
         #expect(throws: AutomationAPI.Usage.self) { try ResourceCLI.route("+config", args: ["reload", "quit"]) }
     }
 
+    @Test func runPlacementUsesCallerOrExplicitAnchor() throws {
+        let args = ["--split=below", "--ratio", "30", "--focus=false", "--json", "--keep-open", "--", "pwd"]
+        let below = try RunRequest(args, current: "mine")
+        #expect(below.json && !below.focus && below.split == "mine")
+        #expect(below.options == ["--down", "--ratio", "30", "--keep-open"])
+        #expect(throws: AutomationAPI.Usage.self) { try RunRequest(args, current: nil) }
+        let above = try RunRequest(["-b", "@task", "--split", "above", "--", "ls"], current: nil)
+        #expect(above.split == "@task")
+        #expect(above.options == ["--up"])
+        for flags in [["--block", "@task"], ["--ratio", "50"], ["--keep-open"], ["--split=invalid"],
+                      ["--split", "left", "--ratio", "99"], ["-b", "@a", "--split", "@b"]] {
+            #expect(throws: AutomationAPI.Usage.self) { try RunRequest(flags + ["--", "true"], current: "mine") }
+        }
+    }
+
     @Test func aRunHasAnExplicitArgumentBoundary() throws {
         let args = ["--no-focus", "--wait", "--env", "VAR=two words", "--split", "@dev", "--", "echo", "--host", "name"]
         let request = try RunRequest(args)

@@ -126,6 +126,13 @@ enum CLI {
         case "+status": status = AgentCLI.status(rest)
         case "+agent-hook": status = AgentCLI.hook(rest)
         case "+agent-setup": status = AgentCLI.setup(rest)
+        case "+skill": status = try AgentSkillCLI.run(rest)
+        case "+block-types":
+            guard rest.isEmpty || rest == ["--json"] else { throw AutomationAPI.Usage("usage: libertty +block types [--json]") }
+            let types = ["terminal", "browser", "editor", "document"] + Blocks.kinds.keys.sorted()
+            if rest.isEmpty { print(types.joined(separator: "\n")) }
+            else { try ResourceCLI.printJSON(["types": types]) }
+            status = 0
         case "+agents": status = AgentRulesCLI.run(rest)
         case "+terminfo": status = TerminfoCLI.run(rest)
         case "+hosts": status = HostsCLI.run(rest)
@@ -204,7 +211,7 @@ enum CLI {
           libertty +migrate-prompt [--from ghostty|iterm2|tmux]…
                                          a prompt for a coding agent that brings your keybindings over
           libertty +update [--check]        install the newest version (signature-checked); --check only reports
-          libertty +completions zsh|bash|fish
+          libertty +completions zsh|bash|fish    also +completion
                                          the shell's completion for libertty (Libertty's shells load it themselves)
 
           libertty +list-themes [--path]    built-in themes, ~/.config/libertty/themes, and Rex's and Ghostty's if installed
@@ -254,7 +261,7 @@ enum CLI {
                                          use an ID, 4-7 hex digits at either end, @label, or '#N' in creation order
           libertty +inspect [TARGET] [--json]
           libertty +session list|inspect|new|rename|kill|attach|wait
-          libertty +block list|inspect|new|focus|split|capture|send|send-key|zoom|move|swap|resize|kill|wait|ports
+          libertty +block list|inspect|types|new|focus|split|capture|send|send-key|zoom|move|swap|resize|kill|wait|ports
           libertty +client list | inspect PID [--json]
                                          short forms include +ls, +list, +new, +kill, +move, +swap, +resize, +server
           libertty +list-sessions [--json]  every session: id, process, size, windows showing it, directory, name
@@ -275,8 +282,10 @@ enum CLI {
                                          With --host, give a session ID on that host.
           libertty +ports [ID] [--json]     the TCP ports a session's programs listen on (a dev server's),
                                          with the program's name: liberttyd looks, on a host too
-          libertty +run [--wait] [--no-focus] [--split TARGET] [--cwd DIR] [--label NAME] [--env NAME=VALUE]... -- PROGRAM [ARG...]
+          libertty +run [--wait] [--json] [--no-focus] [--split TARGET|DIRECTION] [--block TARGET] [--ratio PERCENT] [--keep-open] [--cwd DIR] [--label NAME] [--env NAME=VALUE]... -- PROGRAM [ARG...]
                                          print the session ID and optionally wait for the program's exit code
+                                         --split below|above|left|right uses --block or the caller. Ratio (10–90) and
+                                         --keep-open apply to splits. Use @label for a session named after a direction.
                                          arguments are literal. Opens a tab if the local app is running unless --no-focus.
           libertty +new-session [--cwd DIR] [--worktree BRANCH [--base REF]] [--label NAME] [--env NAME=VALUE]... [-e COMMAND...]
                                          start one without a window (Libertty shows it at its next launch);
@@ -362,6 +371,8 @@ enum CLI {
                                          report to this terminal what a program is doing (OSC 7501): idle, working,
                                          blocked (waiting for you; KIND permission, question or auth), done, error;
                                          clear [--id ID] takes it back
+          libertty +skill show | status [--json] | setup | remove
+                                         manage the Libertty guide and hooks. Setup and remove take +agent-setup flags.
           libertty +agent-setup [--agent claude|codex|all] [--claude-dir DIR] [--codex-dir DIR] [--remove] [--dry-run] [--yes]
                                          Claude Code hooks (its tab says when it works, waits for you or is done;
                                          it learns where it runs), Codex's notify (done, waiting for approval) and a
@@ -385,7 +396,7 @@ enum CLI {
           libertty +connect HOST            open a window on HOST (File ▸ Connect to Host…)
           libertty +hosts [list] | add HOST | remove HOST | check HOST
                                          the hosts you keep (Settings ▸ Remote Hosts); check connects and says how
-          libertty +forward open TARGET [--browser] | share PORT | ls | close ID|--all
+          libertty +forward open TARGET [--browser] | share PORT | ls | list | close ID|--all    also +fwd
                                          carry a port between this Mac and a host: open makes one of the host's
                                          reachable here (a port, a host:port it can reach, or a URL from one of
                                          its panes) and prints the address, share makes one of this Mac's
@@ -757,7 +768,7 @@ enum CLI {
     /// [--no-focus] [-e COMMAND...]`: a new pane beside the one showing session
     /// ID (this pane's without it), in the running Libertty. Prints the new
     /// pane's session ID.
-    private static func split(_ args: [String], exits: Connection? = nil) -> Int32 {
+    private static func split(_ args: [String], exits: Connection? = nil, json: Bool = false) -> Int32 {
         let usage = "usage: libertty +split [ID] [--right|--left|--down|--up] [--ratio PERCENT] [--cwd DIR] [--no-focus] [--keep-open] [-e COMMAND...]"
         var beside = ResourceCLI.currentSession
         var direction = "right", ratio = 50, cwd = "", command = "", focus = true, keepOpen = false
@@ -841,7 +852,7 @@ enum CLI {
                 fail("made, outside liberttyd (session-persistence = false?): it has no session ID")
                 return exits == nil ? ExitCode.ok : ExitCode.failure
             }
-            print(id)
+            printCreated(id, json: json)
             if let exits {
                 fflush(stdout)
                 while let frame = exits.receive() {
@@ -1142,6 +1153,11 @@ enum CLI {
         var sessions: [SessionPorts]
     }
 
+    private static func printCreated(_ id: String, json: Bool) {
+        if json, let data = try? JSONEncoder().encode(["id": id]) { print(String(decoding: data, as: UTF8.self)) }
+        else { print(id) }
+    }
+
     private static func runCommand(_ run: RunRequest) throws -> Int32 {
         let args = run.options + ["-e", run.command]
         if let target = run.split {
@@ -1158,12 +1174,12 @@ enum CLI {
                 guard c.receive()?.json["ok"] as? Bool == true else { return gone() }
                 exits = c
             }
-            return split([id] + (run.focus ? [] : ["--no-focus"]) + args, exits: exits)
+            return split([id] + (run.focus ? [] : ["--no-focus"]) + args, exits: exits, json: run.json)
         }
-        return newSession(args, wait: run.wait, show: run.focus)
+        return newSession(args, wait: run.wait, show: run.focus, json: run.json)
     }
 
-    private static func newSession(_ args: [String], wait: Bool = false, show: Bool = false) -> Int32 {
+    private static func newSession(_ args: [String], wait: Bool = false, show: Bool = false, json: Bool = false) -> Int32 {
         var explicitDirectory = false
         var directory = FileManager.default.currentDirectoryPath
         var command: String?
@@ -1258,7 +1274,7 @@ enum CLI {
             if !label.isEmpty {
                 _ = DaemonClient.request(.rename, json: ["id": id, "label": label], needing: "label", address: daemon)
             }
-            print(id)
+            printCreated(id, json: json)
             fflush(stdout)
             if show, host == nil, liberttyRunning {
                 RemoteControl.post(["kind": "attach", "id": id, "tab": "1"])

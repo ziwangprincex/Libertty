@@ -978,6 +978,7 @@ expect api-layout 'ui-probe: all passed' env XDG_CONFIG_HOME=$PRIVATE/empty-conf
   $LIBERTTY --ui-probe "$(cat $ROOT/tests/fixtures/api-layout.txt)" $OUT --persist
 expect copy 'copy: all passed' zsh $ROOT/tests/copy-test.sh $LIBERTTY
 expect resources 'resources: all passed' zsh $ROOT/tests/resource-test.sh $LIBERTTY
+expect skill 'skill: all passed' zsh $ROOT/tests/skill-test.sh $LIBERTTY
 expect send-key 'send-key: all passed' zsh $ROOT/tests/send-key-test.sh $LIBERTTY
 expect import-ghostty 'import-ghostty: all passed' zsh $ROOT/tests/import-ghostty-test.sh $LIBERTTY
 

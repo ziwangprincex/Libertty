@@ -78,6 +78,18 @@ struct CLITests {
         #expect(CLISpec.lines(completion, shell: "bash", current: "cap") == ["capture"])
     }
 
+    @Test func groupedCommandsCompleteTheirOwnFlagsAndArguments() {
+        #expect(values("+completion", "") == values("+completions", ""))
+        #expect(values("+fwd", "").contains("list"))
+        #expect(values("+skill", "") == ["remove", "setup", "show", "status"])
+        #expect(values("+window", "") == values("+tab", ""))
+        #expect(values("+session", "wait", "--until", "") == values("+wait", "--until", ""))
+        #expect(values("+block", "new", "--split", "") == ["above", "below", "left", "right"])
+        #expect(values("+block", "new", "--block", "") == values("+capture", ""))
+        #expect(values("+block", "types", "--") == ["--json"])
+        #expect(values("+config", "get", "") == values("+get", ""))
+    }
+
     @Test func aCommandToRun() {
         // -e COMMAND: its name, then (its arguments) files.
         #expect(directives("+new-window", "-e", "") == [.commands])

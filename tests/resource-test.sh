@@ -5,6 +5,7 @@ set -eu
 set -o pipefail
 L=$1
 T=$(mktemp -d)
+unset LIBERTTY_SESSION
 export XDG_CONFIG_HOME=$T/config
 mkdir -p "$XDG_CONFIG_HOME/libertty"
 cleanup() {
@@ -57,7 +58,11 @@ expected 23 "$L" +run --no-focus --env 'TEST=two words' --wait -- sh -c \
   'test "$TEST" = "two words" && test "$1" = "one two" && test "$2" = "--host" && test "$3" = "isn'\''t" && test "$4" = "" && exit 23' \
   sh "one two" --host "isn't" ""
 grep -Eq '^[0-9a-f]{8}$' "$T/out"
-expected 0 "$L" +block new --wait --no-focus -- true
+expected 0 "$L" +block new --wait --json --focus=false -- true
+python3 -I -c 'import json,sys; assert len(json.load(sys.stdin)["id"]) == 8' < "$T/out"
+"$L" +block types --json | python3 -I -c 'import json,sys; assert {"terminal","browser","git"} <= set(json.load(sys.stdin)["types"])'
+expected 2 "$L" +run --ratio 30 -- true
+expected 2 "$L" +run --split below -- true
 expected 143 "$L" +run --wait --no-focus -- sh -c 'kill -TERM $$'
 echo 'remote-control = false' > "$XDG_CONFIG_HOME/libertty/config"
 expected 1 "$L" +run --no-focus -- true
@@ -65,6 +70,8 @@ expected 1 "$L" +session kill missing
 expected 1 "$L" +block send missing hi
 expected 1 "$L" +window close missing
 expected 1 "$L" +config reload
+expected 1 "$L" +skill setup --claude-dir "$T/blocked" --yes
+[[ ! -e "$T/blocked" ]]
 expected 1 "$L" +open --host nowhere /tmp/example
 expected 1 env LIBERTTY_SESSION=$A "$L" +session rename --host nowhere "$A" wrong
 expected 0 "$L" +session inspect '@build task'

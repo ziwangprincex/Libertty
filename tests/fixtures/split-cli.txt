@@ -77,3 +77,10 @@ key:enter
 wait:3
 expect:RUN-EXIT=23 ID=8
 expect-focus:1
+# A direction with no --block uses the current pane. The JSON ID and
+# the exit code are independent even when a short program exits at once.
+type:J=$(libertty +run --split=below --ratio 30 --focus=false --wait --json -- true); rc=$?; sleep 0.8; echo "WAIT-SPLIT=$rc $(echo "$J" | python3 -c 'import sys, json; print(len(json.load(sys.stdin)["id"]))')"
+key:enter
+wait:3
+expect:WAIT-SPLIT=0 8
+expect-focus:1

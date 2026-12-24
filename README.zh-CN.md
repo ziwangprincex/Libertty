@@ -138,6 +138,10 @@ libertty +target resolve @build
 libertty +session inspect @build --json
 libertty +block capture @build --scrollback
 libertty +run --no-focus --wait -- make test
+libertty +run --block @build --split below --ratio 30 --json -- tail -f build.log
+libertty +block types --json
+libertty +skill status --json
+libertty +skill show
 libertty +cp build.log devbox:/tmp/
 libertty +open --host devbox /tmp/build.log
 libertty +zoom ID --on                    # --off 恢复分屏，省略开关则切换状态
@@ -166,6 +170,9 @@ libertty +migrate-prompt --from tmux       # 生成让 agent 迁移快捷键的 
 
 `+run` 输出新会话 ID，`--wait` 返回程序退出码。`--` 后的参数按原样传递。需要管道或重定向时显式运行 `sh -c`。
 本机 App 运行时默认在标签页显示会话，`--no-focus` 让它在后台运行。加 `--split ID` 可以在指定面板旁运行。
+
+`+skill show` 打印内置的 Agent 指南。`+skill status --json` 报告指南与钩子是否已安装、是否为当前版本。
+`+skill setup` 和 `+skill remove` 沿用 `+agent-setup` 的确认与备份机制，可先加 `--dry-run` 预览。
 
 `+cp` 通过系统的 `scp` 使用 SFTP，支持上传、下载及 `-r` 递归复制，沿用覆盖同名文件的行为。
 `+open --host` 只在本机显示文件的只读副本，不会写回远端。副本保存到应用数据目录的 `Remote Previews`，

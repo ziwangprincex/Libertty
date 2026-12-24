@@ -31,7 +31,7 @@ enum ForwardCLI {
             return fail("unknown option \(unknown)", CLI.ExitCode.usage)
         }
         switch sub {
-        case "ls":
+        case "ls", "list":
             guard rest.isEmpty else { return usage() }
             return ask(["op": "ls"])
         case "open":
