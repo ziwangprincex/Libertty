@@ -51,7 +51,7 @@ struct CLITests {
         // Flags not given yet; --host for the commands that take one.
         let capture = values("+capture", "1a2b3c4d", "--scrollback", "-")
         #expect(capture.contains("--ansi") && capture.contains("--host") && !capture.contains("--scrollback"))
-        #expect(!values("+focus", "-").contains("--host"))
+        #expect(values("+focus", "-").contains("--host"))
         #expect(values("+wait", "1a2b3c4d", "--until", "") == ["exit", "idle=", "prompt"])
         #expect(directives("+wait", "1a2b3c4d", "--until", "") == [.nospace])
         #expect(values("+connect", "") == ["devbox"])
@@ -66,6 +66,16 @@ struct CLITests {
         #expect(values("+send-key", "1a2b3c4d", "") == ["enter", "ctrl+"])
         #expect(values("+resume", "") == ["c0ffee00"])
         #expect(values("+completions", "") == ["zsh", "bash", "fish"])
+    }
+
+    @Test func tabZoomAndAPICandidates() {
+        #expect(values("+tab", "") == ["close", "focus", "inspect", "list", "ls", "move", "new", "rename", "select"])
+        #expect(values("+tab", "select", "") == values("+capture", ""))
+        #expect(values("+zoom", "--o").sorted() == ["--off", "--on"])
+        #expect(values("+api", "") == ["call", "describe", "list"])
+        #expect(values("+api", "describe", "") == AutomationAPI.methods.map(\.name).sorted())
+        let completion = CLISpec.complete(["+api", "call", "cap"], sources: sources)
+        #expect(CLISpec.lines(completion, shell: "bash", current: "cap") == ["capture"])
     }
 
     @Test func aCommandToRun() {
@@ -121,7 +131,7 @@ struct CLITests {
         let off = config(false), on = config(true)
         #expect(Config().remoteControl)
         #expect(RemoteControlPolicy.refusal("+split", [], config: on) == nil)
-        for command in ["+split", "+send", "+send-key", "+action", "+focus", "+new-window", "+kill-session", "+prompt", "+resume", "+do"] {
+        for command in ["+tab", "+zoom", "+split", "+send", "+send-key", "+action", "+focus", "+new-window", "+kill-session", "+prompt", "+resume", "+do"] {
             #expect(RemoteControlPolicy.refusal(command, ["x"], config: off) != nil, "\(command)")
         }
         // Reading, and showing something, still work.

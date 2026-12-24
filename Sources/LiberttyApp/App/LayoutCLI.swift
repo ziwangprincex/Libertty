@@ -41,33 +41,48 @@ enum LayoutCLI {
             CLI.fail("usage: libertty \(command) [--all] [--json]")
             return CLI.ExitCode.usage
         }
-        let json = args.contains("--json"), all = args.contains("--all")
         saveFirst()
+        return show(command, all: args.contains("--all"), json: args.contains("--json"),
+                    client: Restoration.clientID, address: CLI.daemon) { print($0) }
+    }
+
+    static func show(_ command: String, all: Bool, json: Bool, client me: String, address: DaemonAddress,
+                     output: (String) -> Void) -> Int32 {
+        // A host may need another Mac's layout as a fallback. Locally keep
+        // the other Macs' snapshots out of the reply altogether.
+        let filter = all || address.isRemote ? [:] : ["client": me]
         let kept: [Kept]
-        switch DaemonClient.request(.layouts, needing: "layouts", address: CLI.daemon) {
+        switch DaemonClient.request(.layouts, json: filter, needing: "layouts", address: address) {
         case .unanswered:
             // This Mac's liberttyd not running: no sessions, so no windows of them.
-            guard let host = CLI.host else {
-                print(json ? "[]" : "no windows (liberttyd isn't running)")
+            guard address.isRemote else {
+                output(json ? "[]" : "no windows (liberttyd isn't running)")
                 return CLI.ExitCode.ok
             }
-            CLI.fail("can't reach liberttyd on \(host.destination)")
+            CLI.fail("can't reach liberttyd on \(address.host)")
             return CLI.ExitCode.unreachable
         case .unsupported:
             CLI.fail("this liberttyd doesn't say which windows show its sessions; restart Libertty to update it")
             return CLI.ExitCode.failure
         case .answered(let frame):
-            let answered = CLI.status(frame)
-            struct Answer: Decodable { var layouts: [Kept] }
-            guard answered == CLI.ExitCode.ok, let answer = frame.decode(Answer.self) else {
+            // Decode the potentially large layout just once. Only failures
+            // need CLI.status to read the error message from the frame.
+            struct Answer: Decodable { var ok: Bool?; var layouts: [Kept] }
+            guard let answer = frame.decode(Answer.self), answer.ok != false else {
+                let answered = CLI.status(frame)
                 return answered == CLI.ExitCode.ok ? CLI.ExitCode.failure : answered
             }
             kept = answer.layouts
         }
-        let me = Restoration.clientID
-        let shown = all ? kept : pick(kept, client: me, local: CLI.host == nil).map { [$0] } ?? []
-        var sessions: [String: SessionInfo] = [:]
-        for s in DaemonClient.sessions(address: CLI.daemon) ?? [] { sessions[s.id] = s }
+        let shown = all ? kept : pick(kept, client: me, local: !address.isRemote).map { [$0] } ?? []
+        // Ask for sessions only when a pane needs its name or program.
+        // +layout --json, empty layouts and named tabs need no second link.
+        lazy var byID: [String: SessionInfo] = {
+            var result: [String: SessionInfo] = [:]
+            for s in DaemonClient.sessions(address: address) ?? [] { result[s.id] = s }
+            return result
+        }()
+        func sessions(_ id: String) -> SessionInfo? { byID[id] }
         if json {
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
@@ -83,25 +98,25 @@ enum LayoutCLI {
             } else {
                 data = try? encoder.encode(shown.map { JSONEntry($0, mine: $0.client == me) })
             }
-            print(String(decoding: data ?? Data(), as: UTF8.self))
+            output(String(decoding: data ?? Data(), as: UTF8.self))
             return CLI.ExitCode.ok
         }
         if shown.isEmpty {
-            let whose = all ? "" : CLI.host == nil ? " of this Mac's" : " this Mac shows here"
-            print("no windows\(whose) (liberttyd keeps none)")
+            let whose = all ? "" : address.isRemote ? " this Mac shows here" : " of this Mac's"
+            output("no windows\(whose) (liberttyd keeps none)")
             return CLI.ExitCode.ok
         }
         for (n, entry) in shown.enumerated() {
             if all || entry.client != me {
-                if n > 0 { print("") }
-                print(heading(entry, mine: entry.client == me))
+                if n > 0 { output("") }
+                output(heading(entry, mine: entry.client == me))
             }
             guard let state = entry.state else {
-                print("  (a layout this version can't read)")
+                output("  (a layout this version can't read)")
                 continue
             }
             let text = command == "+tabs" ? table(rows(state, sessions: sessions)) : tree(state, sessions: sessions)
-            print(text, terminator: text.isEmpty ? "" : "\n")
+            if !text.isEmpty { output(text) }
         }
         return CLI.ExitCode.ok
     }
@@ -161,23 +176,35 @@ enum LayoutCLI {
         var client: String?
         var mine: Bool?
         var local: Bool?
+        /// 1-based within this workspace, for +tab move --to.
+        var position: Int?
     }
 
-    static func rows(_ state: SavedState, sessions: [String: SessionInfo]) -> [TabRow] {
+    typealias SessionLookup = (String) -> SessionInfo?
+
+    static func rows(_ state: SavedState, sessions: SessionLookup) -> [TabRow] {
         var rows: [TabRow] = []
         for (w, window) in state.windows.enumerated() {
             let shown = window.activeWorkspace
+            // SavedWindow.front(of:) scans the whole window. Find each
+            // background workspace's marked (else first) tab in one pass.
+            let fronts = Dictionary(grouping: window.tabs.indices, by: window.workspace(of:)).compactMapValues { members in
+                members.first { window.tabs[$0].front == true } ?? members.first
+            }
+            var positions: [String: Int] = [:]
             for (t, tab) in window.tabs.enumerated() {
                 let leaves = tab.leaves
                 let focused = tab.focused.flatMap { leaves.indices.contains($0) ? leaves[$0] : nil }
                 let ids = leaves.compactMap(\.session) + (tab.parked ?? []).flatMap { $0.pane.leaves.compactMap(\.session) }
                 let workspace = window.workspace(of: t)
+                positions[workspace, default: 0] += 1
                 rows.append(TabRow(
-                    window: w + 1, tab: t + 1, workspace: workspace, title: title(of: tab, sessions: sessions),
-                    selected: t == window.selected, front: window.front(of: workspace) == t && workspace != shown,
+                    window: w + 1, tab: t + 1, workspace: workspace, title: title(of: tab, leaves: leaves, sessions: sessions),
+                    selected: t == window.selected, front: workspace != shown && fronts[workspace] == t,
                     panes: tab.document != nil ? 0 : leaves.count, sessions: ids, focused: focused?.session,
                     zoomed: tab.zoomed != nil, parked: tab.parked?.count ?? 0, muted: tab.muted == true,
-                    unread: tab.unread == true, document: tab.document, branch: tab.worktree?.branch, host: window.host))
+                    unread: tab.unread == true, document: tab.document, branch: tab.worktree?.branch, host: window.host,
+                    position: positions[workspace]))
             }
         }
         return rows
@@ -185,19 +212,19 @@ enum LayoutCLI {
 
     /// What the sidebar would call it: its own title, else its document's,
     /// else the focused pane's.
-    static func title(of tab: SavedTab, sessions: [String: SessionInfo]) -> String {
+    static func title(of tab: SavedTab, leaves: [SavedPane]? = nil, sessions: SessionLookup) -> String {
         if let title = tab.title, !title.isEmpty { return title }
         if let document = tab.document { return name(ofDocument: document) }
-        let leaves = tab.leaves
+        let leaves = leaves ?? tab.leaves
         let focused = tab.focused.flatMap { leaves.indices.contains($0) ? leaves[$0] : nil } ?? leaves.first
         return focused.map { describe($0, sessions: sessions) } ?? ""
     }
 
     /// A pane in a word or two: its session's name, else its title, else
     /// its folder.
-    static func describe(_ pane: SavedPane, sessions: [String: SessionInfo]) -> String {
+    static func describe(_ pane: SavedPane, sessions: SessionLookup) -> String {
         if let document = pane.document { return name(ofDocument: document) }
-        let session = pane.session.flatMap { sessions[$0] }
+        let session = pane.session.flatMap(sessions)
         if let label = session?.label, !label.isEmpty { return label }
         if let title = session?.title, !title.isEmpty { return title }
         let folder = session.flatMap { SessionInfo.directory(fromPwd: $0.workingDirectory) } ?? pane.directory
@@ -212,9 +239,8 @@ enum LayoutCLI {
 
     static func table(_ rows: [TabRow]) -> String {
         guard !rows.isEmpty else { return "" }
-        // The workspace column only where there's more than one.
-        let workspaces = Set(rows.map { "\($0.window)/\($0.workspace)" }).count > Set(rows.map(\.window)).count
-            || rows.contains { $0.workspace != SavedWindow.defaultWorkspace }
+        // A workspace column only when a non-default name occurs.
+        let workspaces = rows.contains { $0.workspace != SavedWindow.defaultWorkspace }
         func cell(_ text: String, _ width: Int) -> String { text.padding(toLength: max(width, text.count), withPad: " ", startingAt: 0) }
         let wsWidth = max(9, rows.map(\.workspace.count).max() ?? 0)
         var lines = ["WIN  TAB  " + (workspaces ? cell("WORKSPACE", wsWidth) + "  " : "") + "PANES  TITLE"]
@@ -237,10 +263,10 @@ enum LayoutCLI {
     // MARK: +layout
 
     /// Every window's tabs, and each tab's panes as the splits nest them.
-    static func tree(_ state: SavedState, sessions: [String: SessionInfo]) -> String {
+    static func tree(_ state: SavedState, sessions: SessionLookup) -> String {
         var lines: [String] = []
         for (w, window) in state.windows.enumerated() {
-            let named = window.workspaces != [SavedWindow.defaultWorkspace]
+            let named = window.tabs.indices.contains { window.workspace(of: $0) != SavedWindow.defaultWorkspace }
             lines.append("window \(w + 1)" + (window.host.map { " on \($0)" } ?? "")
                          + " — \(window.tabs.count) tab" + (window.tabs.count == 1 ? "" : "s"))
             let tabs = window.tabs.enumerated().map { t, tab in
@@ -274,7 +300,7 @@ enum LayoutCLI {
     }
 
     /// A tab's panes: its splits, then what's parked (or floats).
-    private static func panes(of tab: SavedTab, sessions: [String: SessionInfo]) -> [Branch] {
+    private static func panes(of tab: SavedTab, sessions: SessionLookup) -> [Branch] {
         if let document = tab.document { return [Branch(document)] }
         var counter = 0
         var branches = tab.panes.map { [node($0, tab: tab, counter: &counter, sessions: sessions)] } ?? []
@@ -289,7 +315,7 @@ enum LayoutCLI {
     }
 
     /// A split, or a pane numbered as the tab's leaves are (`counter`).
-    private static func node(_ pane: SavedPane, tab: SavedTab, counter: inout Int, sessions: [String: SessionInfo]) -> Branch {
+    private static func node(_ pane: SavedPane, tab: SavedTab, counter: inout Int, sessions: SessionLookup) -> Branch {
         guard let children = pane.children, !children.isEmpty else {
             let index = counter
             counter += 1
@@ -307,10 +333,10 @@ enum LayoutCLI {
     }
 
     /// A pane's session, what it runs and where.
-    private static func leafText(_ pane: SavedPane, sessions: [String: SessionInfo]) -> String {
+    private static func leafText(_ pane: SavedPane, sessions: SessionLookup) -> String {
         if let document = pane.document { return document }
         guard let id = pane.session else { return (pane.directory.map { ($0 as NSString).abbreviatingWithTildeInPath } ?? "") }
-        guard let session = sessions[id] else { return id + "  (ended)" }
+        guard let session = sessions(id) else { return id + "  (ended)" }
         var parts = [id]
         let program = session.command.split(separator: " ").first.map { ($0 as NSString).lastPathComponent } ?? ""
         let shown = describe(pane, sessions: sessions)

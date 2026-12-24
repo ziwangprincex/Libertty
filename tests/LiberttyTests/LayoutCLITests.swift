@@ -1,3 +1,4 @@
+import CPty
 import Foundation
 import Testing
 @testable import LiberttyApp
@@ -10,10 +11,13 @@ struct LayoutCLITests {
                     command: command, label: label)
     }
 
-    private var sessions: [String: SessionInfo] {
-        ["a": session("a", label: "server", command: "-zsh"),
-         "b": session("b", title: "vim notes.md", command: "/bin/zsh"),
-         "c": session("c", pwd: "file://mac/usr/local")]
+    private func sessions(_ id: String) -> SessionInfo? {
+        switch id {
+        case "a": session("a", label: "server", command: "-zsh")
+        case "b": session("b", title: "vim notes.md", command: "/bin/zsh")
+        case "c": session("c", pwd: "file://mac/usr/local")
+        default: nil
+        }
     }
 
     /// Three tabs: a split of three panes (b focused), a document, and one
@@ -49,6 +53,54 @@ struct LayoutCLITests {
         #expect(LayoutCLI.pick(kept, client: "me", local: false)?.client == "other")
     }
 
+    /// Feed the replies in advance, then inspect the requests on the wire.
+    /// Every extra dial would be an extra ssh channel on a host.
+    @Test func asksOnlyForWhatItDisplays() throws {
+        func check(_ command: String, json: Bool, all: Bool = false, remote: Bool = false,
+                   layout: SavedState?, list: Bool = false) throws {
+            var fds = [Int32](repeating: 0, count: 2)
+            try #require(libertty_socketpair(&fds) == 0)
+            let app = Connection(fd: fds[0]), daemon = Connection(fd: fds[1])
+            daemon.setReceiveTimeout(1)
+            let address = DaemonAddress(host: remote ? "host" : "") { app }
+            var entry: [String: Any] = ["client": remote ? "other" : "me", "local": !remote]
+            if let layout { entry["state"] = try JSONSerialization.jsonObject(with: JSONEncoder().encode(layout)) }
+            try #require(daemon.send(.welcome, json: ["features": ["layouts"]]))
+            try #require(daemon.send(.result, json: ["ok": true, "layouts": [entry]]))
+            try #require(daemon.send(.result, json: ["sessions": []]))
+            var lines: [String] = []
+            let status = LayoutCLI.show(command, all: all, json: json, client: "me", address: address) { lines.append($0) }
+            #expect(status == 0)
+            if json {
+                let result = try #require(try JSONSerialization.jsonObject(with: Data(lines.joined().utf8)) as? [[String: Any]])
+                if command == "+layout" {
+                    #expect(result.first?["mine"] as? Bool == !remote)
+                } else {
+                    #expect(result.count == layout?.windows.flatMap(\.tabs).count)
+                }
+            } else {
+                #expect(!lines.isEmpty)
+            }
+            app.close()
+            #expect(daemon.receive()?.kind == .hello)
+            let request = try #require(daemon.receive())
+            #expect(request.kind == .layouts)
+            #expect(request.json["client"] as? String == (all || remote ? nil : "me"))
+            if list { #expect(daemon.receive()?.kind == .list) }
+            #expect(daemon.receive() == nil)
+        }
+        try check("+layout", json: true, layout: state)
+        try check("+layout", json: true, all: true, layout: state)
+        try check("+tabs", json: false, layout: nil)
+        try check("+tabs", json: true, remote: true, layout: SavedState())
+        try check("+tabs", json: true, remote: true, layout: state, list: true)
+        var named = state
+        named.windows[0].tabs[0].title = "Shell"
+        named.windows[0].tabs[2].title = "Work"
+        try check("+tabs", json: false, layout: named)
+        try check("+layout", json: false, layout: named, list: true)
+    }
+
     @Test func aLayoutItCantReadHidesNoOther() throws {
         let json = #"{"layouts":[{"client":"x","local":false,"at":1,"state":{"windows":"nonsense"}},"#
             + #"{"client":"y","local":true,"at":2,"state":{"version":1,"windows":[]}},{"client":"z","at":3}]}"#
@@ -75,6 +127,21 @@ struct LayoutCLITests {
         #expect(rows[2].sessions == ["gone", "c"])
         #expect(rows[2].parked == 1 && rows[2].muted)
         #expect(rows[2].title == "/var")
+    }
+
+    @Test func onlyBackgroundWorkspacesHaveAFrontRow() {
+        var saved = state
+        saved.windows[0].tabs += [SavedTab(workspace: "Extra"), SavedTab(workspace: "Work", front: true),
+                                  SavedTab(workspace: "Extra"), SavedTab(workspace: "Work", front: true)]
+        for selected in saved.windows[0].tabs.indices {
+            saved.windows[0].selected = selected
+            let window = saved.windows[0]
+            let rows = LayoutCLI.rows(saved, sessions: sessions)
+            for (index, row) in rows.enumerated() {
+                let front = row.workspace != window.activeWorkspace && window.front(of: row.workspace) == index
+                #expect(row.front == front)
+            }
+        }
     }
 
     @Test func aPaneIsNamedByItsLabelThenTitleThenFolder() {

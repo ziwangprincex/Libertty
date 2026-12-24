@@ -1,18 +1,37 @@
 import Foundation
 
-/// The Settings window's pages, in its sidebar's order (Rex's Settings:
-/// the server, then the look, then the rest, then the developer's).
+/// Pages live either in the sidebar or one level below a sidebar page.
+/// Their identity doesn't depend on the interface language.
 enum SettingsPage: String, CaseIterable, Identifiable {
-    case liberttyd, interface, themes, terminal, shortcuts, integrations, notifications, remoteHosts, advanced
+    case liberttyd, general, interface, themes, terminal, shortcuts, integrations, notifications, remoteHosts, advanced
+    case tabs, panes, font
+
+    static let sidebarGroups: [[Self]] = [
+        [.liberttyd], [.general, .interface, .themes], [.terminal, .shortcuts, .integrations, .notifications, .remoteHosts], [.advanced],
+    ]
+
+    var parent: Self? {
+        switch self {
+        case .tabs, .panes: .interface
+        case .font: .terminal
+        default: nil
+        }
+    }
+
+    var path: String { parent.map { $0.title + " › " + title } ?? title }
 
     var id: String { rawValue }
 
     var title: String { L10n.t(englishTitle) }
 
-    private var englishTitle: String {
+    var englishTitle: String {
         switch self {
         case .liberttyd: "liberttyd"
+        case .general: "General"
         case .interface: "Interface"
+        case .tabs: "Customize Tabs"
+        case .panes: "Customize Panes"
+        case .font: "Advanced Font Settings"
         case .themes: "Themes"
         case .terminal: "Terminal"
         case .shortcuts: "Shortcuts"
@@ -26,7 +45,11 @@ enum SettingsPage: String, CaseIterable, Identifiable {
     var symbol: String {
         switch self {
         case .liberttyd: "server.rack"
+        case .general: "gear"
         case .interface: "macwindow"
+        case .tabs: "sidebar.left"
+        case .panes: "square.grid.2x2"
+        case .font: "textformat"
         case .themes: "paintpalette.fill"
         case .terminal: "apple.terminal.fill"
         case .shortcuts: "command"
@@ -34,16 +57,6 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .notifications: "bell.badge.fill"
         case .remoteHosts: "globe"
         case .advanced: "hammer.fill"
-        }
-    }
-
-    /// The sidebar's groups, a gap between each.
-    var group: Int {
-        switch self {
-        case .liberttyd: 0
-        case .interface, .themes: 1
-        case .terminal, .shortcuts, .integrations, .notifications, .remoteHosts: 2
-        case .advanced: 3
         }
     }
 
@@ -84,6 +97,7 @@ struct SettingsItem: Identifiable {
         /// Drawn by its page: the theme cards, the font chooser, a shortcut
         /// recorder, a program state's row… (`id` says which).
         case custom
+        case link(SettingsPage)
     }
 
     var page: SettingsPage
@@ -99,6 +113,14 @@ struct SettingsItem: Identifiable {
     var keywords = ""
 
     var key: String? { keys.first }
+
+    /// Binary action shared by the command palette and toggle_setting.
+    /// The padding picker still offers its original two-state shortcut.
+    var toggle: (title: String, on: String, off: String)? {
+        if case .toggle(let on, let off) = kind { return (title, on, off) }
+        if key == "window-padding-color" { return (L10n.t("Match program backgrounds"), "extend", "background") }
+        return nil
+    }
 
     /// The choices of a segmented control, pop-up or tiles.
     var options: [SettingsOption] {
@@ -116,7 +138,7 @@ struct SettingsItem: Identifiable {
         case .segmented(let options), .popup(let options), .tiles(let options): return options.map { (key, $0.value) }
         case .slider(let range, _, _), .stepper(let range, _, _):
             return [(key, Self.number(range.lowerBound)), (key, Self.number(range.upperBound))]
-        case .text, .custom: return []
+        case .text, .custom, .link: return []
         }
     }
 
@@ -138,6 +160,11 @@ enum SettingsRegistry {
     private static func custom(_ page: SettingsPage, _ section: String, _ title: String, id: String, keys: [String] = [],
                                help: String = "", keywords: String = "") -> SettingsItem {
         SettingsItem(page: page, section: section, title: title, help: help, keys: keys, kind: .custom, id: id, keywords: keywords)
+    }
+
+    private static func link(_ page: SettingsPage, _ section: String, to destination: SettingsPage, help: String) -> SettingsItem {
+        SettingsItem(page: page, section: section, title: destination.englishTitle, help: help,
+                     kind: .link(destination), id: "page:" + destination.id)
     }
 
     private static func bool(_ page: SettingsPage, _ section: String, _ title: String, _ key: String,
@@ -166,6 +193,8 @@ enum SettingsRegistry {
         // liberttyd (Rex's Server)
         all += [
             custom(.liberttyd, "", "liberttyd", id: "daemon", keywords: "server daemon sessions running"),
+            bool(.liberttyd, "Sessions", "Keep sessions running in liberttyd", "session-persistence",
+                 help: "Programs keep running when Libertty quits, crashes or updates. Takes effect at the next launch.", keywords: "persist daemon"),
             item(.liberttyd, "Web Access", "Web Access", "web-access", .popup(options([
                 ("Off", "off"), ("This Mac only", "local"), ("This Mac and the local network", "network"),
                 ("My tailnet (Tailscale, HTTPS)", "tailscale"),
@@ -177,6 +206,41 @@ enum SettingsRegistry {
                    keywords: "privacy full disk access screen recording camera microphone local network tcc grant"),
         ]
 
+        // General
+        all += [
+            item(.general, "Language", "Language", "language", .popup(options([
+                ("As macOS uses", "auto"), ("English", "en"), ("简体中文", "zh-Hans"),
+            ])), help: "The interface's language. Takes effect when Libertty restarts.", keywords: "chinese english locale 中文"),
+            item(.general, "Updates", "Updates", "auto-update", .popup(options([
+                ("Check and offer", "check"), ("Download in the background", "download"), ("Off", "off"),
+            ])), keywords: "update version"),
+            item(.general, "Updates", "Channel", "auto-update-channel", .popup([
+                SettingsOption(label: "Stable releases", value: "stable", also: betaBuild ? [] : [""]),
+                SettingsOption(label: "Betas too", value: "beta", also: betaBuild ? [""] : []),
+            ]), help: "Betas come first and may break; they get every stable release too.", keywords: "beta prerelease preview"),
+            item(.general, "Updates", "Install a downloaded update", "auto-update-restart",
+                 .popup(options([("When I restart", "ask"), ("When idle", "idle")])),
+                 help: "When idle: Libertty restarts into it once no program runs in a pane and it isn't in front. Sessions keep running.",
+                 keywords: "relaunch automatic"),
+            item(.general, "App Icon", "Show in the Dock and ⌘-Tab", "macos-hidden", .toggle(on: "never", off: "always"),
+                 help: "Off: Libertty's icon shows in the menu bar instead, its menu the way back to the windows.",
+                 keywords: "dock hide app switcher menu bar only accessory"),
+            bool(.general, "App Icon", "Show in the menu bar", "menu-bar-icon",
+                 help: "The icon fills while programs wait for you; its menu goes to them, and opens the Quick Terminal.",
+                 keywords: "tray status item menubar"),
+            custom(.general, "Launch", "Open at login", id: "open-at-login", keys: ["open-at-login"],
+                   help: "Open Libertty when you log in to this Mac.", keywords: "startup login launch autostart start"),
+            bool(.general, "Launch", "Open windows at launch", "initial-window",
+                 help: "Off: Libertty starts in the background, its sessions running on. The Dock icon, the menu bar or a hotkey brings last time's windows back.",
+                 keywords: "startup login background hidden window"),
+            item(.general, "Launch", "Reopen windows", "window-save-state", .popup(options([
+                ("As macOS says", "default"), ("Never", "never"), ("Always", "always"),
+            ])), keywords: "restore layout"),
+            bool(.general, "Command Line", "Let commands drive Libertty", "remote-control",
+                 help: "libertty +split, +send, +focus and the like, from scripts and agents. Off, they can still read: +capture, +list-sessions, +events.",
+                 keywords: "cli remote control automation agents scripts security"),
+        ]
+
         // Interface
         all += [
             item(.interface, "Appearance", "Color scheme", "window-theme", .tiles([
@@ -186,87 +250,101 @@ enum SettingsRegistry {
             item(.interface, "Appearance", "Interface style", "interface-style", .tiles(options([("Classic", "classic"), ("Glass", "glass")])),
                  keywords: "glass translucent blur"),
             bool(.interface, "Appearance", "Tint with theme", "interface-tint", help: "Glass takes the theme's color."),
-            item(.interface, "Language", "Language", "language", .popup(options([
-                ("As macOS uses", "auto"), ("English", "en"), ("简体中文", "zh-Hans"),
-            ])), help: "The interface's language. Takes effect when Libertty restarts.", keywords: "chinese english locale 中文"),
-            item(.interface, "Diffs", "Diff layout", "diff-layout", .segmented(options([
-                ("Auto", "auto"), ("Unified", "unified"), ("Side by Side", "split"),
-            ])), help: "Auto shows a diff side by side once there's room for it.", keywords: "split unified git"),
-            item(.interface, "Tabs", "Sidebar rows", "sidebar-rows", .segmented(options([
-                ("Comfortable", "comfortable"), ("Compact", "compact"),
-            ])), help: "Comfortable adds a second line: what the program reports, else its branch and changes, else its folder.",
-                 keywords: "two lines subtitle branch"),
-            item(.interface, "Tabs", "Group sidebar tabs", "sidebar-group", .popup(options([
-                ("Don't Group", "none"), ("By Project", "project"), ("By Host", "host"),
-            ])), help: "Grouped, tabs sit under their git repository or folder, or under the machine they run on, with the sessions there that no window shows.",
-                 keywords: "projects hosts sessions detached kero folders"),
-            bool(.interface, "Tabs", "Show git status", "git-status",
-                 help: "Branches and changes in pane headers and tab rows (Libertty runs git in panes' folders).",
-                 keywords: "branch changes diff"),
-            item(.interface, "Tabs", "Tab style", "tab-bar", .segmented([
+            item(.interface, "Toolbar", "Tab style", "tab-bar", .segmented([
                 SettingsOption(label: "Above", value: "top", symbol: "rectangle.topthird.inset.filled"),
                 SettingsOption(label: "Below", value: "bottom", symbol: "rectangle.bottomthird.inset.filled"),
                 SettingsOption(label: "Left Side", value: "left", symbol: "sidebar.left", also: ["sidebar"]),
                 SettingsOption(label: "Right Side", value: "right", symbol: "sidebar.right"),
-            ]), keywords: "tab bar sidebar vertical horizontal strip"),
-            bool(.interface, "Tabs", "Fill available space", "tab-fill", help: "Tabs above or below the panes share their strip's whole width."),
-            item(.interface, "Tabs", "Show tab icons", "tab-icons", .slider(0...5, step: 1, percent: false),
-                 help: "How many of a tab's programs show as icons on it."),
-            bool(.interface, "Tabs", "Use color for tab icons", "tab-icon-color"),
-            item(.interface, "Tabs", "Closing last tab", "closing-last-tab", .popup(options([
-                ("Close session", "close"), ("Keep session open", "keep"),
-            ])), help: "Close session ends it and its window; Keep session leaves it open with no tabs, a new one opening with ⌘T. Applies when the last tab's program exits too.",
-                 keywords: "last tab final empty session keep open exit destroy"),
+            ]), keywords: "toolbar layout tab bar sidebar vertical horizontal strip"),
+            item(.interface, "Toolbar", "Show the toolbar", "toolbar", .segmented(options([
+                ("Always", "always"), ("On Hover", "hover"), ("Hidden", "hidden"),
+            ])), help: "On Hover shows the toolbar when the pointer reaches the top edge.",
+                 keywords: "toolbar titlebar title bar top row hide auto-hide traffic lights"),
+            link(.interface, "Toolbar", to: .tabs, help: "Icons, sidebar rows and what happens when the last tab closes."),
             item(.interface, "Panes", "Pane style", "pane-style", .segmented(options([("Comfortable", "comfortable"), ("Compact", "compact")]))),
             item(.interface, "Panes", "Show pane headers", "pane-headers", .popup(options([("Never", "never"), ("In Splits", "split"), ("Always", "always")])),
                  help: "A pane's program, folder and size, with buttons to float, zoom and close it."),
-            item(.interface, "Panes", "Match program backgrounds", "window-padding-color", .toggle(on: "extend", off: "background"),
-                 help: "Color a pane's edges with the background a full-screen program such as an editor paints.", id: "match-program-backgrounds"),
-            bool(.interface, "Panes", "Autobalance splits", "split-autobalance", help: "The panes even out after every split, close and move."),
-            item(.interface, "Panes", "Minimized floating panes show at", "floating-minimized-corner", .popup(options([
-                ("Bottom Right", "bottom-right"), ("Bottom Center", "bottom-center"), ("Bottom Left", "bottom-left"),
-                ("Top Right", "top-right"), ("Top Center", "top-center"), ("Top Left", "top-left"),
-            ])), help: "Each shows there as a small capsule, its program still running; click one to bring it back, or drag them to another corner.",
-                 keywords: "floating minimize hidden capsule corner position"),
-            bool(.interface, "Panes", "Fade inactive panes", "inactive-pane-fade"),
-            item(.interface, "Panes", "Inactive pane opacity", "unfocused-split-opacity", .slider(0.3...1, step: 0.05, percent: true),
-                 keywords: "unfocused dim"),
-            bool(.interface, "Panes", "Focus follows mouse", "focus-follows-mouse", help: "The pane under the pointer gets the keyboard, without a click."),
-            bool(.interface, "Active Pane", "Highlight the active pane's edges", "active-border",
-                 help: "A border round the focused pane of a split that follows focus; fainter while the window isn't in front.",
-                 keywords: "focus border outline highlight"),
-            item(.interface, "Active Pane", "Highlight color", "active-border-color", .popup(options([("Accent", "accent"), ("Text", "text")]))),
-            item(.interface, "Active Pane", "Highlight opacity", "active-border-opacity", .slider(0.1...1, step: 0.05, percent: true)),
-            item(.interface, "Active Pane", "Highlight animation", "active-border-animation",
-                 .segmented(options([("Move", "move"), ("Fade", "fade"), ("Off", "off")])),
-                 help: "Move glides it to the newly focused pane, Fade crossfades it there, Off switches at once."),
+            link(.interface, "Panes", to: .panes, help: "Padding, focus, inactive panes and floating panes."),
+            item(.interface, "Window", "Tab name size", "sidebar-font-size", .stepper(10...20, step: 0.5, unit: "pt"),
+                 help: "The tabs' names in the sidebar, and the lines under them; the rows grow and shrink with them.",
+                 keywords: "sidebar text size font larger smaller tabs"),
+            bool(.interface, "Window", "Show the sidebar in new windows", "window-sidebar"),
+            bool(.interface, "Window", "Show files in the sidebar", "sidebar-files", keywords: "file tree"),
+            item(.interface, "Window", "Swipe for the sidebar", "sidebar-swipe",
+                 .popup(options([("Option-swipe", "option"), ("Swipe", "swipe"), ("Off", "off")])),
+                 help: "A two-finger swipe sideways over a terminal shows or hides the sidebar.", keywords: "gesture"),
+            bool(.interface, "Closing", "Confirm before closing a running program", "confirm-close", keywords: "quit close ask"),
+            item(.interface, "Closing", "Undo close time limit", "undo-timeout", .popup(options([
+                ("Off", "0"), ("5 seconds", "5"), ("15 seconds", "15"), ("30 seconds", "30"),
+                ("1 minute", "1m"), ("5 minutes", "5m"),
+            ])), help: "Closed programs keep running until the time is up, so Undo Close (⌘Z) can bring them back. Off ends them at once.",
+                 keywords: "undo close reopen restore closed tab pane session bring back timeout"),
             bool(.interface, "Gestures", "Use trackpad gestures", "trackpad-gestures",
                  help: "Spread two fingers over a pane to zoom it and pinch them to restore it.", keywords: "pinch zoom swipe magnify"),
             bool(.interface, "Gestures", "Zoom with Control-Scroll", "ctrl-scroll-zoom",
                  help: "Hold Control and scroll over a pane to change the text's size by 1 point per line; a program tracking the mouse gets no wheel report then.",
                  keywords: "zoom font size wheel scroll ctrl"),
-            item(.interface, "Gestures", "Swipe for the sidebar", "sidebar-swipe",
-                 .popup(options([("Option-swipe", "option"), ("Swipe", "swipe"), ("Off", "off")])),
-                 help: "A two-finger swipe sideways over a terminal shows or hides the sidebar.", keywords: "gesture"),
-            bool(.interface, "Launch", "Open windows at launch", "initial-window",
-                 help: "Off: Libertty starts in the background, its sessions running on. The Dock icon, the menu bar or a hotkey brings last time's windows back.",
-                 keywords: "startup login background hidden window"),
-            custom(.interface, "Launch", "Open at login", id: "open-at-login", keys: ["open-at-login"],
-                   help: "Open Libertty when you log in to this Mac.", keywords: "startup login launch autostart start"),
-            item(.interface, "App Icon", "Show in the Dock and ⌘-Tab", "macos-hidden", .toggle(on: "never", off: "always"),
-                 help: "Off: Libertty's icon shows in the menu bar instead, its menu the way back to the windows.",
-                 keywords: "dock hide app switcher menu bar only accessory"),
-            bool(.interface, "Sidebar", "Show the sidebar in new windows", "window-sidebar"),
-            bool(.interface, "Sidebar", "Show files in the sidebar", "sidebar-files", keywords: "file tree"),
-            item(.interface, "Sidebar", "Tab name size", "sidebar-font-size", .stepper(10...20, step: 0.5, unit: "pt"),
-                 help: "The tabs' names in the sidebar, and the lines under them; the rows grow and shrink with them.",
-                 keywords: "sidebar text size font larger smaller tabs"),
-            item(.interface, "Toolbar", "Show the toolbar", "toolbar", .segmented(options([
-                ("Always", "always"), ("On Hover", "hover"), ("Hidden", "hidden"),
-            ])), help: "The window's top row: its buttons, and the tabs while they're along the top. Hidden or on hover, the panes take its room; on hover, it comes back over them when the pointer reaches the window's top edge.",
-                 keywords: "toolbar titlebar title bar top row hide auto-hide traffic lights"),
             item(.interface, "Animation", "Animation style", "animation", .segmented(options([("Snappy", "snappy"), ("Natural", "natural"), ("Off", "off")])),
                  keywords: "motion"),
+            item(.interface, "Quick Terminal", "Comes from", "quick-terminal-position", .popup(options([
+                ("Top", "top"), ("Bottom", "bottom"), ("Left", "left"), ("Right", "right"), ("Center", "center"),
+            ])), keywords: "quick terminal position"),
+            item(.interface, "Quick Terminal", "Size", "quick-terminal-size", .slider(0.2...1, step: 0.05, percent: true), keywords: "quick terminal"),
+            bool(.interface, "Quick Terminal", "Put it away when you click elsewhere", "quick-terminal-autohide", keywords: "quick terminal hide"),
+            item(.interface, "Diffs", "Diff layout", "diff-layout", .segmented(options([
+                ("Auto", "auto"), ("Unified", "unified"), ("Side by Side", "split"),
+            ])), help: "Auto shows a diff side by side once there's room for it.", keywords: "split unified git"),
+        ]
+
+        // Customize Tabs
+        all += [
+            item(.tabs, "Tab Icons", "Show tab icons", "tab-icons", .slider(0...5, step: 1, percent: false),
+                 help: "How many of a tab's programs show as icons on it."),
+            bool(.tabs, "Tab Icons", "Use color for tab icons", "tab-icon-color"),
+            item(.tabs, "Sidebar", "Sidebar rows", "sidebar-rows", .segmented(options([
+                ("Comfortable", "comfortable"), ("Compact", "compact"),
+            ])), help: "Comfortable adds a second line: what the program reports, else its branch and changes, else its folder.",
+                 keywords: "two lines subtitle branch"),
+            item(.tabs, "Sidebar", "Group sidebar tabs", "sidebar-group", .popup(options([
+                ("Don't Group", "none"), ("By Project", "project"), ("By Host", "host"),
+            ])), help: "Grouped, tabs sit under their git repository or folder, or under the machine they run on, with the sessions there that no window shows.",
+                 keywords: "projects hosts sessions detached kero folders"),
+            bool(.tabs, "Sidebar", "Show git status", "git-status",
+                 help: "Branches and changes in pane headers and tab rows (Libertty runs git in panes' folders).",
+                 keywords: "branch changes diff"),
+            bool(.tabs, "Tabs", "Fill available space", "tab-fill", help: "Tabs above or below the panes share their strip's whole width."),
+            item(.tabs, "Tabs", "Closing last tab", "closing-last-tab", .popup(options([
+                ("Close session", "close"), ("Keep session open", "keep"),
+            ])), help: "Close session ends it and its window; Keep session leaves it open with no tabs, a new one opening with ⌘T. Applies when the last tab's program exits too.",
+                 keywords: "last tab final empty session keep open exit destroy"),
+        ]
+
+        // Customize Panes
+        all += [
+            item(.panes, "Padding", "Horizontal padding", "window-padding-x", .stepper(0...100, step: 1, unit: "pt")),
+            item(.panes, "Padding", "Vertical padding", "window-padding-y", .stepper(0...100, step: 1, unit: "pt")),
+            item(.panes, "Padding", "Padding color", "window-padding-color", .popup(options([
+                ("Background", "background"), ("Extend", "extend"), ("Extend Always", "extend-always"),
+            ])), help: "Background uses the pane's background. Extend carries the edge cells' colors out to the pane's edges.",
+                 keywords: "match program backgrounds fill with program colors " + L10n.t("Match program backgrounds")),
+            bool(.panes, "Active Pane", "Highlight the active pane's edges", "active-border",
+                 help: "A border round the focused pane of a split that follows focus; fainter while the window isn't in front.",
+                 keywords: "focus border outline highlight"),
+            item(.panes, "Active Pane", "Highlight color", "active-border-color", .popup(options([("Accent", "accent"), ("Text", "text")]))),
+            item(.panes, "Active Pane", "Highlight opacity", "active-border-opacity", .slider(0.1...1, step: 0.05, percent: true)),
+            item(.panes, "Active Pane", "Highlight animation", "active-border-animation",
+                 .segmented(options([("Move", "move"), ("Fade", "fade"), ("Off", "off")])),
+                 help: "Move glides it to the newly focused pane, Fade crossfades it there, Off switches at once."),
+            bool(.panes, "Inactive Panes", "Fade inactive panes", "inactive-pane-fade"),
+            item(.panes, "Inactive Panes", "Inactive pane opacity", "unfocused-split-opacity", .slider(0.3...1, step: 0.05, percent: true),
+                 keywords: "unfocused dim"),
+            bool(.panes, "Splits and Focus", "Autobalance splits", "split-autobalance", help: "The panes even out after every split, close and move."),
+            bool(.panes, "Splits and Focus", "Focus follows mouse", "focus-follows-mouse", help: "The pane under the pointer gets the keyboard, without a click."),
+            item(.panes, "Floating Panes", "Minimized floating panes show at", "floating-minimized-corner", .popup(options([
+                ("Bottom Right", "bottom-right"), ("Bottom Center", "bottom-center"), ("Bottom Left", "bottom-left"),
+                ("Top Right", "top-right"), ("Top Center", "top-center"), ("Top Left", "top-left"),
+            ])), help: "Each shows there as a small capsule, its program still running; click one to bring it back, or drag them to another corner.",
+                 keywords: "floating minimize hidden capsule corner position"),
         ]
 
         // Themes
@@ -282,31 +360,16 @@ enum SettingsRegistry {
         all += [
             custom(.terminal, "Typography", "Preview", id: "font-preview"),
             custom(.terminal, "Typography", "Terminal font", id: "font-family", keys: ["font-family"], keywords: "typeface"),
+            item(.terminal, "Typography", "Font size", "font-size", .stepper(6...72, step: 1, unit: "pt"), keywords: "text size"),
             custom(.terminal, "Typography", "Regular style", id: "font-style", keys: ["font-style"],
                    help: "Which of the font's faces each kind of text uses.", keywords: "weight light medium face"),
-            custom(.terminal, "Typography", "Bold style", id: "font-style-bold", keys: ["font-style-bold"], keywords: "weight semibold face"),
-            custom(.terminal, "Typography", "Italic style", id: "font-style-italic", keys: ["font-style-italic"], keywords: "slant oblique face"),
-            custom(.terminal, "Typography", "Bold italic style", id: "font-style-bold-italic", keys: ["font-style-bold-italic"],
-                   keywords: "weight slant face"),
-            item(.terminal, "Typography", "Font size", "font-size", .stepper(6...72, step: 1, unit: "pt"), keywords: "text size"),
             // (Their labels in the interface's language here: a number in the words.)
             item(.terminal, "Typography", "Line height", "adjust-cell-height", .popup([SettingsOption(label: "The font's own", value: "")]
                 + ["-10%", "-5%", "5%", "10%", "15%", "20%", "25%", "30%", "40%", "50%"].map {
                     SettingsOption(label: $0.hasPrefix("-") ? String(format: L10n.t("%@ shorter"), String($0.dropFirst()))
                                        : String(format: L10n.t("+%@ taller"), $0), value: $0)
                 }), keywords: "cell height spacing"),
-            item(.terminal, "Typography", "Cell width", "adjust-cell-width", .popup([SettingsOption(label: "The font's own", value: "")]
-                + ["-10%", "-5%", "3%", "5%", "10%", "20%", "50%", "100%"].map {
-                    SettingsOption(label: $0.hasPrefix("-") ? String(format: L10n.t("%@ narrower"), String($0.dropFirst()))
-                                       : String(format: L10n.t("+%@ wider"), $0), value: $0)
-                }), help: "Wider or narrower columns, the text's size unchanged.", keywords: "letter spacing columns"),
-            custom(.terminal, "Typography", "Ligatures", id: "ligatures", keys: ["font-feature"], help: "Programming ligatures such as -> != ===.",
-                   keywords: "calt liga"),
-            bool(.terminal, "Typography", "Thicken text", "font-thicken",
-                 help: "Draws text with a heavier stroke: thin fonts read better on a low-resolution screen.", keywords: "bold weight stroke"),
-            bool(.terminal, "Typography", "Faux bold and italic", "font-synthetic-style",
-                 help: "When the font has no bold or italic of its own, draws them anyway: heavier, or slanted. Off, such text looks regular.",
-                 keywords: "synthetic synthesize oblique slant weight"),
+            link(.terminal, "Typography", to: .font, help: "Bold and italic faces, spacing and ligatures."),
             item(.terminal, "Colors", "Minimum text contrast", "minimum-contrast", .popup(options([
                 ("Off", "1"), ("1.1 · no invisible text", "1.1"), ("3 · easy to read", "3"), ("4.5 · WCAG AA", "4.5"), ("7 · WCAG AAA", "7"),
             ])), help: "Text that reads worse than this against its background is drawn white or black.", keywords: "improve readable"),
@@ -346,15 +409,12 @@ enum SettingsRegistry {
                    keywords: "cursor shaders trail effect animation " + TerminalRenderer.TrailStyle.allCases.map(\.rawValue).joined(separator: " ")),
             bool(.terminal, "Cursor", "Click to move the cursor", "cursor-click-to-move",
                  help: "A click in the command you're typing moves the cursor there.", keywords: "prompt click arrow"),
+            bool(.terminal, "Keyboard", "Show the keys that can follow", "key-sequence-hints",
+                 help: "After a sequence's first key (ctrl+b>v), what each next key does.", keywords: "which key prefix hints"),
             item(.terminal, "Keyboard", "Option key", "macos-option-as-alt", .popup(options([
                 ("Types characters", "false"), ("Acts as Alt", "true"), ("Left Option is Alt", "left"), ("Right Option is Alt", "right"),
             ])), help: "Which Option keys act as Alt (Meta) instead of typing accents and symbols.", keywords: "meta alt"),
             bool(.terminal, "Scrolling", "Smooth scrolling", "scroll-smooth", help: "Trackpad scrolling follows your fingers point by point."),
-            item(.terminal, "Padding", "Padding color", "window-padding-color", .popup(options([
-                ("Background", "background"), ("Extend", "extend"), ("Extend Always", "extend-always"),
-            ])), help: "Background uses the pane's background. Extend carries the edge cells' colors out to the pane's edges."),
-            item(.terminal, "Padding", "Horizontal padding", "window-padding-x", .stepper(0...100, step: 1, unit: "pt")),
-            item(.terminal, "Padding", "Vertical padding", "window-padding-y", .stepper(0...100, step: 1, unit: "pt")),
             bool(.terminal, "Selection", "Copy on selection", "copy-on-select"),
             bool(.terminal, "Selection", "Rounded corners", "selection-round-corners",
                  help: "The selection's corners are rounded, where it steps in and out across lines too.", keywords: "selection round"),
@@ -368,17 +428,17 @@ enum SettingsRegistry {
                  keywords: "history autocomplete"),
             custom(.terminal, "Autocomplete", "Forget remembered commands", id: "autocomplete-history-clear",
                    keywords: "clear history autocomplete"),
-            item(.terminal, "Clipboard", "Programs may set the clipboard", "clipboard-write", .toggle(on: "allow", off: "deny"),
+            item(.terminal, "Permissions", "Programs may set the clipboard", "clipboard-write", .toggle(on: "allow", off: "deny"),
                  help: "OSC 52: vim, tmux and remote shells use it.", keywords: "osc 52 copy"),
-            item(.terminal, "Clipboard", "Programs may read the clipboard", "clipboard-read", .popup(options([
+            item(.terminal, "Permissions", "Programs may read the clipboard", "clipboard-read", .popup(options([
                 ("Ask first", "ask"), ("Always", "allow"), ("Never", "deny"),
             ])), help: "Denied by default: anything you copied would be readable. Ask first prompts once per program; Always Allow then applies to all hosts.",
                  keywords: "osc 52 paste allow ask deny"),
-            item(.terminal, "Links", "Links that open other apps", "app-links", .popup(options([
+            item(.terminal, "Permissions", "Links that open other apps", "app-links", .popup(options([
                 ("Ask first", "ask"), ("Open them", "allow"), ("Never open them", "deny"),
             ])), help: "A program's link to another app (vscode:, slack:, zoommtg:). A link to a file that would run always asks.",
                  keywords: "url scheme vscode slack zoom deep link open"),
-            bool(.terminal, "Security", "Secure Keyboard Entry at password prompts", "secure-input-on-password",
+            bool(.terminal, "Permissions", "Secure Keyboard Entry at password prompts", "secure-input-on-password",
                  help: "While a pane reads a password (sudo, ssh), other apps can't read the keys you type.",
                  keywords: "secure input password keyboard"),
             bool(.terminal, "Programs", "Programs may draw panels", "surfaces",
@@ -387,20 +447,34 @@ enum SettingsRegistry {
             bool(.terminal, "Programs", "Lists of what commands found", "command-lenses",
                  help: "git status's files, a compiler's errors, grep's matches: offered as a list on the command's line.",
                  keywords: "lens lenses diagnostics errors git status grep"),
+            item(.terminal, "New Sessions", "Working directory", "working-directory", .text(placeholder: "inherit"),
+                 help: "Where new panes start: inherit (the focused pane's folder), home, or a path.", keywords: "folder cwd"),
             item(.terminal, "Shell", "Startup command", "command", .text(placeholder: "Your login shell"),
                  help: "Run this instead of your login shell (through /bin/sh -c).", keywords: "shell program"),
-            item(.terminal, "Shell", "Working directory", "working-directory", .text(placeholder: "inherit"),
-                 help: "Where new panes start: inherit (the focused pane's folder), home, or a path.", keywords: "folder cwd"),
             item(.terminal, "Shell", "TERM", "term", .text(placeholder: "xterm-ghostty"), keywords: "terminfo"),
             item(.terminal, "Shell", "Scrollback", "scrollback-limit", .popup(options([
                 ("1 MB", "1000000"), ("10 MB", "10000000"), ("50 MB", "50000000"), ("100 MB", "100000000"), ("500 MB", "500000000"),
             ])), help: "History kept per terminal; 10 MB is about 10 000 lines of 120 columns.", keywords: "history lines"),
-            bool(.terminal, "Shell", "Confirm before closing a running program", "confirm-close", keywords: "quit close ask"),
-            item(.terminal, "Shell", "Undo close time limit", "undo-timeout", .popup(options([
-                ("Off", "0"), ("5 seconds", "5"), ("15 seconds", "15"), ("30 seconds", "30"),
-                ("1 minute", "1m"), ("5 minutes", "5m"),
-            ])), help: "Closed programs keep running until the time is up, so Undo Close (⌘Z) can bring them back. Off ends them at once.",
-                 keywords: "undo close reopen restore closed tab pane session bring back timeout"),
+        ]
+
+        // Advanced Font Settings
+        all += [
+            custom(.font, "Font Faces", "Bold style", id: "font-style-bold", keys: ["font-style-bold"], keywords: "weight semibold face"),
+            custom(.font, "Font Faces", "Italic style", id: "font-style-italic", keys: ["font-style-italic"], keywords: "slant oblique face"),
+            custom(.font, "Font Faces", "Bold italic style", id: "font-style-bold-italic", keys: ["font-style-bold-italic"],
+                   keywords: "weight slant face"),
+            bool(.font, "Font Faces", "Faux bold and italic", "font-synthetic-style",
+                 help: "When the font has no bold or italic of its own, draws them anyway: heavier, or slanted. Off, such text looks regular.",
+                 keywords: "synthetic synthesize oblique slant weight"),
+            item(.font, "Spacing", "Cell width", "adjust-cell-width", .popup([SettingsOption(label: "The font's own", value: "")]
+                + ["-10%", "-5%", "3%", "5%", "10%", "20%", "50%", "100%"].map {
+                    SettingsOption(label: $0.hasPrefix("-") ? String(format: L10n.t("%@ narrower"), String($0.dropFirst()))
+                                       : String(format: L10n.t("+%@ wider"), $0), value: $0)
+                }), help: "Wider or narrower columns, the text's size unchanged.", keywords: "letter spacing columns"),
+            custom(.font, "Spacing", "Ligatures", id: "ligatures", keys: ["font-feature"], help: "Programming ligatures such as -> != ===.",
+                   keywords: "calt liga"),
+            bool(.font, "Weight", "Thicken text", "font-thicken",
+                 help: "Draws text with a heavier stroke: thin fonts read better on a low-resolution screen.", keywords: "bold weight stroke"),
         ]
 
         // Shortcuts: one recorder per action, then the keys that work from any app.
@@ -411,31 +485,24 @@ enum SettingsRegistry {
             }
         }
         all += [
-            bool(.shortcuts, "Key Sequences", "Show the keys that can follow", "key-sequence-hints",
-                 help: "After a sequence's first key (ctrl+b>v), what each next key does.", keywords: "which key prefix hints"),
             custom(.shortcuts, "From Any App", "Show or hide Libertty", id: "global-hotkey", keys: ["global-hotkey"], keywords: "global hotkey"),
             custom(.shortcuts, "From Any App", "New window", id: "global-new-window-hotkey", keys: ["global-new-window-hotkey"], keywords: "global hotkey"),
             custom(.shortcuts, "From Any App", "Quick terminal", id: "quick-terminal-hotkey", keys: ["quick-terminal-hotkey"], keywords: "global hotkey dropdown"),
-            item(.shortcuts, "Quick Terminal", "Comes from", "quick-terminal-position", .popup(options([
-                ("Top", "top"), ("Bottom", "bottom"), ("Left", "left"), ("Right", "right"), ("Center", "center"),
-            ])), keywords: "quick terminal position"),
-            item(.shortcuts, "Quick Terminal", "Size", "quick-terminal-size", .slider(0.2...1, step: 0.05, percent: true), keywords: "quick terminal"),
-            bool(.shortcuts, "Quick Terminal", "Put it away when you click elsewhere", "quick-terminal-autohide", keywords: "quick terminal hide"),
         ]
 
         // Integrations
         all += [
             custom(.integrations, "Coding Agents", "Integrate with available agents", id: "agent-setup",
                    help: "Installs a Libertty skill and session hooks for Claude Code and Codex.", keywords: "claude codex hooks skill"),
-            bool(.integrations, "Coding Agents", "Let agents name sessions", "agent-session-names",
+            bool(.integrations, "Agent Behavior", "Let agents name sessions", "agent-session-names",
                  help: "The tab shows the name an agent gives its task.", keywords: "claude codex"),
-            bool(.integrations, "Coding Agents", "Tell agents' states from their screens", "agent-screen-status",
+            bool(.integrations, "Agent Behavior", "Tell agents' states from their screens", "agent-screen-status",
                  help: "Working, waiting for you or done, from what Codex, Gemini, OpenCode, Amp and other agents show.",
                  keywords: "status detect codex gemini opencode"),
-            bool(.integrations, "Coding Agents", "Resume conversations after a restart", "resume-agents",
+            bool(.integrations, "Agent Behavior", "Resume conversations after a restart", "resume-agents",
                  help: "A pane that comes back without its program picks up Claude Code's or Codex's conversation again.",
                  keywords: "resume reboot claude codex history"),
-            item(.integrations, "Coding Agents", "Keep the Mac awake", "keep-awake", .popup(options([
+            item(.integrations, "Agent Behavior", "Keep the Mac awake", "keep-awake", .popup(options([
                 ("Never", "never"), ("While agents work", "agents"), ("Always", "always"),
             ])), help: "The display still sleeps.", keywords: "sleep caffeinate awake"),
             item(.integrations, "Worktrees", "New worktrees branch from", "worktree-base", .popup(options([
@@ -444,16 +511,10 @@ enum SettingsRegistry {
             item(.integrations, "Worktrees", "Folder", "worktree-dir", .text(placeholder: ".libertty/worktrees"),
                  help: "Relative to the repository, or a path. Inside it, git is told to ignore them (.git/info/exclude).",
                  keywords: "git worktree folder"),
-            bool(.integrations, "Command Line", "Let commands drive Libertty", "remote-control",
-                 help: "libertty +split, +send, +focus and the like, from scripts and agents. Off, they can still read: +capture, +list-sessions, +events.",
-                 keywords: "cli remote control automation agents scripts security"),
         ]
 
         // Notifications
         all += [
-            bool(.notifications, "System Notifications", "Show in the menu bar", "menu-bar-icon",
-                 help: "The icon fills while programs wait for you; its menu goes to them, and opens the Quick Terminal.",
-                 keywords: "tray status item menubar"),
             bool(.notifications, "System Notifications", "Terminal notifications", "desktop-notifications",
                  help: "Programs can send notifications with OSC 9 or OSC 777, and say when they need you.", keywords: "osc alerts"),
             item(.notifications, "Where Notifications Show", "Show notifications as", "notification-style", .popup(options([
@@ -507,25 +568,9 @@ enum SettingsRegistry {
                  keywords: "proxy socks5 http connect socks ssh tunnel"),
         ]
 
-        // Advanced (Rex's Developer)
+        // Advanced
         all += [
             custom(.advanced, "Configuration", "Config file", id: "config-file", keywords: "open reload edit text"),
-            item(.advanced, "Updates", "Updates", "auto-update", .popup(options([
-                ("Check and offer", "check"), ("Download in the background", "download"), ("Off", "off"),
-            ])), keywords: "update version"),
-            item(.advanced, "Updates", "Channel", "auto-update-channel", .popup([
-                SettingsOption(label: "Stable releases", value: "stable", also: betaBuild ? [] : [""]),
-                SettingsOption(label: "Betas too", value: "beta", also: betaBuild ? [""] : []),
-            ]), help: "Betas come first and may break; they get every stable release too.", keywords: "beta prerelease preview"),
-            item(.advanced, "Updates", "Install a downloaded update", "auto-update-restart",
-                 .popup(options([("When I restart", "ask"), ("When idle", "idle")])),
-                 help: "When idle: Libertty restarts into it once no program runs in a pane and it isn't in front. Sessions keep running.",
-                 keywords: "relaunch automatic"),
-            bool(.advanced, "Sessions", "Keep sessions running in liberttyd", "session-persistence",
-                 help: "Programs keep running when Libertty quits, crashes or updates. Takes effect at the next launch.", keywords: "persist daemon"),
-            item(.advanced, "Sessions", "Reopen windows", "window-save-state", .popup(options([
-                ("As macOS says", "default"), ("Never", "never"), ("Always", "always"),
-            ])), keywords: "restore layout"),
             bool(.advanced, "Rendering", "Sync to the display", "window-vsync",
                  help: "Never tears, but types up to two frames later.", keywords: "vsync latency"),
         ]
@@ -536,6 +581,10 @@ enum SettingsRegistry {
     /// help and choices; its keys and values as they are.
     private static func localized(_ item: SettingsItem) -> SettingsItem {
         var item = item
+        // A translated interface still finds the English names used in guides.
+        if L10n.language != "en" {
+            item.keywords += " " + [item.title, item.section, item.page.englishTitle, item.page.parent?.englishTitle ?? ""].joined(separator: " ")
+        }
         item.title = L10n.t(item.title)
         item.section = L10n.t(item.section)
         item.help = L10n.t(item.help)
@@ -555,19 +604,26 @@ enum SettingsRegistry {
 
     static func item(_ id: String) -> SettingsItem? { items.first { $0.id == id } }
 
-    /// What Search shows for `query`: titles that start with it first, then
-    /// titles, help and keywords that contain it; pages whose name matches too.
+    /// Exact keys and titles come first, then title prefixes, then matches
+    /// in the rest of the text, including the full path to each subpage.
     static func search(_ query: String) -> [SettingsItem] {
         let words = query.lowercased().split(separator: " ").map(String.init)
         guard !words.isEmpty else { return [] }
         func haystack(_ item: SettingsItem) -> String {
-            [item.title, item.section, item.help, item.keywords, item.page.title, item.keys.joined(separator: " ")]
+            [item.title, item.section, item.help, item.keywords, item.page.path, item.keys.joined(separator: " ")]
                 .joined(separator: " ").lowercased()
         }
-        let found = items.filter { item in words.allSatisfy(haystack(item).contains) }
-        let first = words[0]
-        let prefixed = found.filter { $0.title.lowercased().hasPrefix(first) }
-        return prefixed + found.filter { !$0.title.lowercased().hasPrefix(first) }
+        let phrase = words.joined(separator: " ")
+        var exact: [SettingsItem] = [], prefixed: [SettingsItem] = [], other: [SettingsItem] = []
+        for item in items {
+            let text = haystack(item)
+            guard words.allSatisfy(text.contains) else { continue }
+            let title = item.title.lowercased()
+            if item.keys.contains(phrase) || title == phrase { exact.append(item) }
+            else if title.hasPrefix(words[0]) { prefixed.append(item) }
+            else { other.append(item) }
+        }
+        return exact + prefixed + other
     }
 }
 

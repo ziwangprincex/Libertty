@@ -77,8 +77,8 @@ enum CLISpec {
         Command(name: "+list-themes", summary: "the themes",
                 flags: [Flag("--path", nil, "where each one is"), Flag("--plain", nil, "without swatches")]),
         Command(name: "+list-fonts", summary: "monospaced font families", flags: [Flag("--styles", nil, "with their faces")]),
-        Command(name: "+list-keybinds", summary: "the keybinds", flags: [Flag("--default", nil, "the defaults")]),
-        Command(name: "+list-actions", summary: "what keybinds and +action can do"),
+        Command(name: "+list-keybinds", aliases: ["+keymap"], summary: "the keybinds", flags: [Flag("--default", nil, "the defaults"), Flag("--json")]),
+        Command(name: "+list-actions", aliases: ["+actions"], summary: "what keybinds and +action can do", flags: [Flag("--json")]),
         // The running app
         Command(name: "+action", summary: "do an action in the running Libertty", arguments: [.action]),
         Command(name: "+new-window", summary: "a new window",
@@ -88,7 +88,9 @@ enum CLISpec {
         Command(name: "+open", summary: "show or edit files (FILE[:LINE]) or a web page",
                 flags: [Flag("--split", nil, "beside the focused terminal"), Flag("--edit", nil, "in the editor"),
                         Flag("--wait", nil, "until it's closed (EDITOR)")],
-                arguments: [.file], repeats: true),
+                arguments: [.file], repeats: true, hostable: true),
+        Command(name: "+cp", summary: "copy files between this Mac and an SSH host",
+                flags: [Flag("-r", nil, "copy directories")], arguments: [.file], repeats: true, hostable: true),
         Command(name: "+browser", summary: "the browser block",
                 flags: [Flag("--split", nil, "beside the terminal"), Flag("--tab", nil, "in a tab of its own"),
                         Flag("--pane", .text), Flag("--beside", .session), Flag("--no-focus", nil, "the keyboard stays"),
@@ -112,15 +114,34 @@ enum CLISpec {
                 flags: [Flag("--all", nil, "every host (forget)")],
                 arguments: [.choice(["setup", "status", "show", "forget"]), .host]),
         // Sessions
-        Command(name: "+list-sessions", summary: "every session", flags: [Flag("--json")], hostable: true),
+        Command(name: "+whoami", summary: "show the user, server and current session", flags: [Flag("--json")], hostable: true),
+        Command(name: "+target", summary: "resolve a session name, index or short ID", flags: [Flag("--json")],
+                arguments: [.choice(["resolve", "complete"]), .session], hostable: true),
+        Command(name: "+inspect", summary: "inspect a session", flags: [Flag("--json")], arguments: [.session], hostable: true),
+        Command(name: "+inspect-client", summary: "inspect a client PID", flags: [Flag("--json")], arguments: [.number], hidden: true, hostable: true),
+        Command(name: "+session", summary: "manage sessions", arguments: [.choice(ResourceCLI.verbs("+session"))]),
+        Command(name: "+block", summary: "manage terminal blocks", arguments: [.choice(ResourceCLI.verbs("+block"))]),
+        Command(name: "+client", summary: "list or inspect clients", arguments: [.choice(ResourceCLI.verbs("+client"))]),
+        Command(name: "+config", summary: "check, inspect, edit or reload the configuration", arguments: [.choice(ResourceCLI.verbs("+config"))]),
+        Command(name: "+list-sessions", aliases: ["+ls", "+list"], summary: "every session", flags: [Flag("--json")], hostable: true),
         Command(name: "+list-panes", summary: "the running Libertty's panes"),
+        Command(name: "+tab", aliases: ["+window"], summary: "manage tabs by session",
+                flags: [Flag("--no-focus", nil, "leave focus where it is"), Flag("--title", .text, "the new tab's name"),
+                        Flag("--to", .number), Flag("--all"), Flag("--json"), Flag("-e", .command)],
+                arguments: [.choice(["new", "rename", "select", "focus", "list", "ls", "inspect", "move", "close"]), .session, .text], hostable: true),
+        Command(name: "+zoom", summary: "zoom a pane or restore the split",
+                flags: [Flag("--on"), Flag("--off")], arguments: [.session], hostable: true),
         Command(name: "+tabs", summary: "the windows' tabs whose sessions liberttyd keeps",
                 flags: [Flag("--all", nil, "every Mac's"), Flag("--json")], hostable: true),
         Command(name: "+layout", summary: "the windows' tabs and splits, as a tree",
                 flags: [Flag("--all", nil, "every Mac's"), Flag("--json")], hostable: true),
         Command(name: "+ports", summary: "the ports a session's programs listen on", flags: [Flag("--json")],
                 arguments: [.session], hostable: true),
-        Command(name: "+new-session", summary: "a session without a window",
+        Command(name: "+run", summary: "run a command and optionally wait for its exit status",
+                flags: [Flag("--cwd", .directory), Flag("--env", .text, repeatable: true), Flag("--label", .text),
+                        Flag("--wait"), Flag("--no-focus"), Flag("--split", .session), Flag("-e", .command), Flag("--", .command)],
+                hostable: true),
+        Command(name: "+new-session", aliases: ["+new"], summary: "a session without a window",
                 flags: [Flag("--cwd", .directory, "start there"), Flag("--worktree", .text, "in a git worktree on this new branch"),
                         Flag("--base", .text, "the worktree's branch starts here"), Flag("--label", .text, "name it"),
                         Flag("--env", .text, "NAME=VALUE, or a NAME to copy", repeatable: true), Flag("-e", .command, "run a command")],
@@ -133,7 +154,7 @@ enum CLISpec {
         Command(name: "+send", summary: "type into a session (\\n for Return)",
                 flags: [Flag("--enter", nil, "then press Return")], arguments: [.session, .text], repeats: true, hostable: true),
         Command(name: "+send-key", summary: "press keys in a session", arguments: [.session, .key], repeats: true, hostable: true),
-        Command(name: "+kill-session", summary: "end a session's program",
+        Command(name: "+kill-session", aliases: ["+kill"], summary: "end a session's program",
                 flags: [Flag("--remove-worktree", nil, "and remove its worktree"), Flag("--force", nil, "even with uncommitted changes")],
                 arguments: [.session], hostable: true),
         Command(name: "+attach", summary: "show a session in a tab", flags: [Flag("--window", nil, "in a window")],
@@ -150,7 +171,7 @@ enum CLISpec {
                 flags: [Flag("--quiet", .number, "ms of quiet that end the answer"), Flag("--timeout", .number, "seconds"),
                         Flag("-n", .number, "lines to print")],
                 arguments: [.session, .text], repeats: true, hostable: true),
-        Command(name: "+focus", summary: "bring the pane showing a session to the front", arguments: [.session]),
+        Command(name: "+focus", summary: "bring the pane showing a session to the front", arguments: [.session], hostable: true),
         Command(name: "+rename-session", summary: "name a session", arguments: [.session, .text], hostable: true),
         Command(name: "+history", summary: "coding agents' conversations",
                 flags: [Flag("-n", .number, "how many"), Flag("--json")], arguments: [.text]),
@@ -162,20 +183,22 @@ enum CLISpec {
                                      Flag("--label", .text, "name it"),
                                      Flag("--env", .text, "NAME=VALUE, or a NAME to copy", repeatable: true), Flag("-e", .command, "run a command")],
                 arguments: [.session], hostable: true),
-        Command(name: "+move-pane", summary: "move a session's pane",
+        Command(name: "+move-pane", aliases: ["+move"], summary: "move a session's pane",
                 flags: directions + [Flag("--new-tab"), Flag("--tab", .number, "tab N of its window"), Flag("--new-window"),
                                      Flag("--beside", .session, "beside that session's pane")],
                 arguments: [.session], hostable: true),
-        Command(name: "+swap-pane", summary: "two panes trade places", arguments: [.session, .session]),
-        Command(name: "+resize-pane", summary: "move a pane's divider",
+        Command(name: "+swap-pane", aliases: ["+swap"], summary: "two panes trade places", arguments: [.session, .session], hostable: true),
+        Command(name: "+resize-pane", aliases: ["+resize"], summary: "move a pane's divider",
                 flags: directions.map { Flag($0.name, .number, "points") } + [Flag("--equalize", nil, "even out its split")],
-                arguments: [.session]),
-        Command(name: "+daemon", summary: "liberttyd: status, stop, restart, logs",
+                arguments: [.session], hostable: true),
+        Command(name: "+daemon", aliases: ["+server"], summary: "liberttyd: status, stop, restart, logs",
                 flags: [Flag("--json", nil, "status as JSON"), Flag("--if-idle", nil, "stop only without sessions"),
                         Flag("--force", nil, "stop even with sessions (ends them)"), Flag("-f", nil, "logs: follow"),
                         Flag("--lines", .number, "logs: how many lines")],
                 arguments: [.choice(daemonCommands)], hostable: true),
         Command(name: "+clients", summary: "who is connected to liberttyd", flags: [Flag("--json")], hostable: true),
+        Command(name: "+api", summary: "list, describe or call automation methods", flags: [Flag("--json")],
+                arguments: [.choice(["list", "describe", "call"]), .choice(AutomationAPI.methods.map(\.name)), .text], hostable: true),
         Command(name: "+do", summary: "run a Lua script (SCRIPT.lua, -e CODE, - or CODE)",
                 flags: [Flag("--args", .text, "arguments as JSON, @FILE or -"), Flag("--json", nil, "indent what it returns"),
                         Flag("--for", .text, "give up after this long (10m)")],
@@ -264,9 +287,16 @@ enum CLISpec {
         guard let current = words.last else { return Completion() }
         if words.count == 1 {
             let list = commands.filter { !$0.hidden }.map { Candidate(value: $0.name, doc: $0.summary) }
-            return Completion(candidates: list.filter { $0.value.hasPrefix(current) || !current.hasPrefix("+") })
+            let matches = list.filter { $0.value.hasPrefix(current) || !current.hasPrefix("+") }
+            guard current.hasPrefix("+"), current.count > 1 else { return Completion(candidates: matches) }
+            let aliases = commands.flatMap { spec in spec.aliases.filter { $0 != "+h" && $0.hasPrefix(current) }
+                .map { Candidate(value: $0, doc: spec.summary) } }
+            return Completion(candidates: matches + aliases)
         }
         guard let spec = command(named: words[0]) else { return Completion() }
+        if words.count > 2, let nested = ResourceCLI.groups[spec.name]?[words[1]] {
+            return complete([nested] + words.dropFirst(2), sources: sources)
+        }
         var flags = spec.flags
         if spec.hostable { flags.append(Flag("--host", .host, "that machine's liberttyd")) }
         // Read what comes before the current word.

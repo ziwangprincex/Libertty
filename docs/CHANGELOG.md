@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.7.21
+
+> Find settings faster, arrange tabs and panes from the command line, and run a task with its exit status.
+
+- Settings opens on Interface. General groups app preferences. Customize Tabs, Customize Panes and Advanced Font Settings have their own pages. Search by title or config key and press Return to highlight a control. Existing config keys and shortcuts still work.
+- Use `+tab` or `+window` to list, inspect, create, rename, select, move or close a tab by session. Closing follows the app’s confirmation and Undo behavior. `+zoom --on` and `--off` control a split explicitly. Layout queries avoid redundant session lookups.
+- Select a session by label, creation order or 4–7 leading or trailing ID digits. Ambiguous selectors fail. `+session`, `+block`, `+client` and `+config` group related commands. `+whoami` shows the current session.
+- `+run --wait -- PROGRAM ARG...` prints a session ID and returns the program’s exit code. Add `--split TARGET` to run beside a pane. Arguments after `--` stay literal.
+- `+cp` transfers files in either direction over SFTP. `+open --host HOST FILE` downloads a read-only preview to this Mac.
+- `+api list/describe/call` shares 24 methods with Lua’s `libertty.call`, including tab and pane operations. Both reject unknown arguments and invalid types. Existing scripts that passed extra options should remove them.
+
 ## 0.7.20
 
 > Settings page titles now line up with the settings below them and stay readable as you scroll.

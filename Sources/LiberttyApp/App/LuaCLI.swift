@@ -78,7 +78,7 @@ enum LuaCLI {
     static func parse(_ args: [String]) -> Parsed {
         var script: (code: String, name: String)?
         var pairs: [(String, String)] = []
-        var json: Any?
+        var json: [String: Any]?
         var pretty = false, duration: Double?
         var i = 0
         func value(of flag: String) -> String? {
@@ -92,18 +92,9 @@ enum LuaCLI {
             case "--json":
                 pretty = true
             case let flag where flag == "--args" || flag.hasPrefix("--args="):
-                guard let given = value(of: "--args"), let source = argumentsSource(given) else {
-                    return .usage("\(usage) (--args takes JSON, @FILE or -)")
-                }
-                let text: String?
-                switch source {
-                case .text(let inline): text = inline
-                case .file(let path):
-                    text = FileManager.default.contents(atPath: path).flatMap { $0.count <= LuaJSON.maxBytes ? String(decoding: $0, as: UTF8.self) : nil }
-                case .stdin: text = standardInput()
-                }
-                guard let text, let object = jsonObject(text) else { return .usage("--args: not a JSON object (or over \(LuaJSON.maxBytes >> 20) MB)") }
-                json = object
+                guard let given = value(of: "--args") else { return .usage(usage) }
+                do { json = try APICLI.arguments(given) }
+                catch { return .usage("--args: \(error)") }
             case let flag where flag == "--for" || flag.hasPrefix("--for="):
                 guard let text = value(of: "--for"), let seconds = seconds(text) else {
                     return .usage("\(usage) (--for takes a time: 30, 30s, 10m, 1h, 1d)")
@@ -138,7 +129,7 @@ enum LuaCLI {
             i += 1
         }
         guard let script else { return .usage(usage) }
-        var arguments = (json as? [String: Any]) ?? [:]
+        var arguments = json ?? [:]
         for (key, text) in pairs {
             guard !key.isEmpty else { return .usage("\(usage) (\(key)=\(text) has no key)") }
             arguments[key] = typed(text)
@@ -180,20 +171,6 @@ enum LuaCLI {
         }
         guard let value = Double(number), value > 0, value.isFinite, value * scale <= 1e9 else { return nil }
         return value * scale
-    }
-
-    private enum Source { case text(String), file(String), stdin }
-
-    private static func argumentsSource(_ text: String) -> Source? {
-        if text == "-" { return .stdin }
-        if text.hasPrefix("@") { return text.count > 1 ? .file(String(text.dropFirst())) : nil }
-        return text.isEmpty ? nil : .text(text)
-    }
-
-    private static func jsonObject(_ text: String) -> Any? {
-        guard text.utf8.count <= LuaJSON.maxBytes, let data = text.data(using: .utf8),
-              let value = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
-        return value
     }
 
     /// Everything on stdin, up to the cap a script's answer has (a pipe that never ends is cut, not read forever).

@@ -134,6 +134,13 @@ Ghostty, iTerm2 or tmux keybindings.
 Ghostty theme files, an installed Ghostty's or Rex's themes by name
 (`theme = light:Merino Light,dark:Merino Dark`), or your own from Libertty ▸ Theme Editor….
 
+Settings opens on **Interface**. Change tab placement under Toolbar, or open
+**Customize Tabs** and **Customize Panes** for icons, sidebar rows, padding and focus.
+**General** holds language, updates, launch behavior and command-line control.
+**Terminal ▸ Advanced Font Settings** previews the faces, spacing and weight.
+Search for a config key such as `active-border-opacity` and press Return to jump
+to the control. Use ⌘[ and ⌘] to go back and forward.
+
 ```sh
 libertty +set theme="Tokyo Night" font-size=14
 libertty +show-config --changes      # --default, --docs
@@ -151,11 +158,27 @@ libertty +new-window --cwd ~/src -e htop
 libertty +open [--split] [--wait] FILE[:LINE]
 libertty +list-sessions
 libertty +tabs ; libertty +layout          # the windows' tabs, and each one's splits and sessions
+libertty +tab new ID --title Tests --no-focus
+libertty +tab rename ID Review
+libertty +tab select ID
+libertty +window inspect ID --json
+libertty +tab move ID --to 1
+libertty +whoami --json
+libertty +target resolve @build
+libertty +session inspect @build --json
+libertty +block capture @build --scrollback
+libertty +run --no-focus --wait -- make test
+libertty +cp build.log devbox:/tmp/
+libertty +open --host devbox /tmp/build.log
+libertty +zoom ID --on                    # --off restores the split, omit both to toggle
 libertty +send ID 'make test\n' ; libertty +send-key ID ctrl+c
 libertty +capture ID [--scrollback] [--ansi | --html]
 libertty +wait ID --until exit|prompt|idle=MS
 libertty +split [ID] [--down] [-e COMMAND]
 libertty +prompt ID 'review src/auth'      # ask another agent; prints its answer
+libertty +api list
+libertty +api describe capture
+libertty +api call list --json
 libertty +do script.lua n=2 --for 10m     # Lua: drive sessions, react to events
 libertty +events --for waiting --once      # until a program waits for you
 libertty +new-session --worktree fix-login -e claude
@@ -165,6 +188,31 @@ libertty +migrate-prompt --from tmux       # a prompt that has an agent move you
 ```
 
 Session commands take `--host HOST`, before `-e` or `--` (what follows those is the command's own). `$LIBERTTY_SESSION` is the current pane's session.
+
+`+window` is an alias for `+tab`, the tab containing a split tree. `+session`, `+block`, `+client` and
+`+config` group related commands. Use a full session ID, 4–7 hex digits from either end, an `@label`
+or a one-based index in creation order such as `'#2'`. Ambiguity exits with status 3. Use
+`+target resolve` to pin a full ID before a series of operations. `+tab close ID` uses normal
+confirmation and Undo. `+tab move ID --to N` counts from 1 inside the workspace.
+
+`+run` prints the session ID. `--wait` returns the program's exit code. Arguments after `--` are literal.
+Run `sh -c` explicitly for shell pipelines and redirection. When the local app is running the session
+opens in a tab by default. Use `--no-focus` to run detached or `--split ID` to run beside a pane.
+
+`+cp` uses the system `scp` over SFTP for uploads and downloads, including recursive copies with `-r`.
+Existing files may be overwritten. `+open --host` shows a read-only local snapshot with no writeback.
+Snapshots live in `Remote Previews` under the app's data directory. Later previews prune copies older
+than seven days. `remote-control = false` disables both transfers and remote previews.
+
+`+tab` and `+zoom` need the running app and a session shown in exactly one pane.
+Omit the ID inside a Libertty pane to use its session. With `--host`, always give
+the ID. A new tab opens next to the target and prints its new session ID.
+
+`+api describe METHOD` prints JSON schemas for the same methods Lua calls with
+`libertty.call`. Pass an object to `+api call METHOD` as JSON, `@FILE` or `-`
+(stdin), up to 16 MiB. For example, `libertty +api call capture '{"id":"SESSION_ID"}'`
+reads the screen. `layouts` reads saved snapshots. Use `+layout --json` to ask the
+app to save first. With `remote-control = false`, read-only methods still work.
 
 ## Build
 

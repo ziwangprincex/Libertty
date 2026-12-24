@@ -18,7 +18,8 @@ expect-input-modes:mouse=off,focus=off@SHELL@
 # the keyboard back: what's typed next is the command, nothing else.
 focus-event:out
 focus-event:in
-type:echo DONE-$((40+2))
+# Use quoting to distinguish the output from the input in zsh, bash and fish.
+type:echo DONE-"42"
 key:enter
 expect:DONE-42
 expect-not:command not found
@@ -26,7 +27,7 @@ expect-not:command not found
 # the shell as if they had been typed, and the next command would be the
 # escape and the command run together.
 click-text:DONE-42
-type:echo TWO-$((1+1))
+type:echo TWO-"2"
 key:enter
 expect:TWO-2
 expect-not:command not found

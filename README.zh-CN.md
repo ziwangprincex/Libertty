@@ -106,6 +106,11 @@ Gemini、CodeBuddy、Qwen Code、Kimi、Copilot、Cursor、Aider……）；关�
 使用已安装的 Ghostty 或 Rex 自带的主题（`theme = light:Merino Light,dark:Merino Dark`），也可以在
 Libertty ▸ Theme Editor… 里自己做。
 
+设置默认打开「界面」。在「工具栏」选择标签位置，进入「自定义标签」调整图标和侧栏，
+进入「自定义面板」调整内边距和焦点高亮。「通用」集中管理语言、更新、启动和命令行控制。
+在「终端 ▸ 高级字体设置」里可以预览字形、间距和字重。搜索配置键（例如
+`active-border-opacity`）后按回车可直达控件，⌘[ 和 ⌘] 可后退和前进。
+
 ```sh
 libertty +set theme="Tokyo Night" font-size=14
 libertty +show-config --changes      # --default, --docs
@@ -123,12 +128,28 @@ libertty +new-window --cwd ~/src -e htop
 libertty +open [--split] [--wait] FILE[:LINE]
 libertty +list-sessions
 libertty +tabs ; libertty +layout          # 各窗口的标签页，以及每个标签页的分屏和其中的 session
+libertty +tab new ID --title Tests --no-focus
+libertty +tab rename ID Review
+libertty +tab select ID
+libertty +window inspect ID --json
+libertty +tab move ID --to 1
+libertty +whoami --json
+libertty +target resolve @build
+libertty +session inspect @build --json
+libertty +block capture @build --scrollback
+libertty +run --no-focus --wait -- make test
+libertty +cp build.log devbox:/tmp/
+libertty +open --host devbox /tmp/build.log
+libertty +zoom ID --on                    # --off 恢复分屏，省略开关则切换状态
 libertty +send ID 'make test\n' ; libertty +send-key ID ctrl+c
 libertty +capture ID [--scrollback] [--ansi | --html]
 libertty +wait ID --until exit|prompt|idle=MS
 libertty +split [ID] [--down] [-e COMMAND]
 libertty +prompt ID 'review src/auth'      # 问另一个 agent，打印它的回答
-libertty +do script.lua n=2 --for 10m     # Lua: drive sessions, react to events
+libertty +api list
+libertty +api describe capture
+libertty +api call list --json
+libertty +do script.lua n=2 --for 10m     # 用 Lua 操作会话、响应事件
 libertty +events --for waiting --once      # 等到有程序在等你
 libertty +new-session --worktree fix-login -e claude
 libertty +history ; libertty +resume ID   # agent 以前的对话
@@ -137,6 +158,26 @@ libertty +migrate-prompt --from tmux       # 生成让 agent 迁移快捷键的 
 ```
 
 会话相关的命令都支持 `--host HOST`，要写在 `-e` 或 `--` 之前（之后的参数都属于要运行的命令）。`$LIBERTTY_SESSION` 是当前 pane 的会话 ID。
+
+`+window` 是 `+tab` 的别名，操作的是承载分屏的标签页。`+session`、`+block`、`+client`、`+config` 按对象组织命令。
+会话可用完整 ID、首尾 4 到 7 个十六进制字符、`@名称` 或按创建顺序从 1 开始的 `'#序号'` 指定。
+有多个匹配项时命令返回 3。执行多步操作前可用 `+target resolve` 取得稳定的完整 ID。
+`+tab close ID` 保留原来的确认与撤销流程。`+tab move ID --to N` 的位置从当前工作区第 1 个标签算起。
+
+`+run` 输出新会话 ID，`--wait` 返回程序退出码。`--` 后的参数按原样传递。需要管道或重定向时显式运行 `sh -c`。
+本机 App 运行时默认在标签页显示会话，`--no-focus` 让它在后台运行。加 `--split ID` 可以在指定面板旁运行。
+
+`+cp` 通过系统的 `scp` 使用 SFTP，支持上传、下载及 `-r` 递归复制，沿用覆盖同名文件的行为。
+`+open --host` 只在本机显示文件的只读副本，不会写回远端。副本保存到应用数据目录的 `Remote Previews`，
+后续预览时清理超过七天的副本。关闭 `remote-control` 会禁用传输和远程预览。
+
+`+tab` 和 `+zoom` 要求 App 正在运行，并且目标会话只对应一个面板。在 Libertty 面板里省略 ID 即可操作
+当前会话，指定 `--host` 时需明确给出 ID。新标签在目标标签旁边打开，命令会输出新会话的 ID。
+
+`+api` 和 Lua 的 `libertty.call` 共用一组方法。用 `+api describe 方法名` 查看输入和输出的 JSON Schema。
+`+api call 方法名` 支持直接传入 JSON 对象，也可以用 `@文件路径` 或 `-`（标准输入），上限为 16 MiB。
+例如 `libertty +api call capture '{"id":"会话ID"}'` 可以读取终端画面。`layouts` 读取已保存的布局，
+需要先让 App 保存当前布局时用 `+layout --json`。关闭命令行控制后，仍可使用只读方法。
 
 ## 构建
 

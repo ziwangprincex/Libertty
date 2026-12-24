@@ -16,7 +16,7 @@ enum RemoteControlPolicy {
     /// what a key does, what a new pane runs.
     static let driving: Set<String> = [
         "+action", "+focus", "+new-window", "+new-tab", "+attach", "+connect", "+split", "+move-pane", "+swap-pane",
-        "+resize-pane", "+send", "+send-key", "+prompt", "+new-session", "+kill-session", "+resume", "+pick", "+input",
+        "+resize-pane", "+tab", "+window", "+zoom", "+cp", "+run", "+send", "+send-key", "+prompt", "+new-session", "+kill-session", "+resume", "+pick", "+input",
         "+set", "+unset", "+pair", "+devices", "+do",
     ]
 
@@ -25,16 +25,20 @@ enum RemoteControlPolicy {
     /// one without a kind (an action), and one of a kind it doesn't know:
     /// any program can post a request, and the app mustn't do what one
     /// slipped past this as.
-    static let readingKinds: Set<String> = ["open", "browser", "list-panes", "save-layout"]
+    static let readingKinds: Set<String> = ["open", "browser", "list-panes", "save-layout", "inspect-tab"]
 
     static var message: String {
-        "remote-control = false: Libertty doesn't let commands drive it (Settings ▸ Integrations ▸ Command Line)"
+        "remote-control = false: Libertty doesn't let commands drive it (Settings ▸ General ▸ Command Line)"
     }
 
     /// Why `command` may not run, or nil.
     static func refusal(_ command: String, _ args: [String], config: Config,
                         environment: [String: String] = ProcessInfo.processInfo.environment) -> String? {
         guard !config.remoteControl else { return nil }
+        if command == "+tab" || command == "+window" {
+            return ["list", "ls", "inspect"].contains(args.first ?? "") ? nil : message
+        }
+        if command == "+api" { return APICLI.drives(args) ? message : nil }
         if command == "+daemon" {
             let sub = args.first { !$0.hasPrefix("-") }
             return sub == "stop" || sub == "restart" ? message : nil

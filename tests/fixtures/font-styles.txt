@@ -6,6 +6,9 @@ wait:0.8
 settings:page:terminal
 wait:1.5
 expect-settings:Regular style=Automatic
+settings:press:Advanced Font Settings
+expect-settings:page=Advanced Font Settings
+expect-settings:Terminal=Selected
 expect-settings:Bold style=As regular
 expect-settings:Italic style=Automatic
 shot:font-styles.png

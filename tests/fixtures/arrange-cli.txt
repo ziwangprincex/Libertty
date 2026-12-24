@@ -34,7 +34,7 @@ type:libertty +swap-pane nosuchid; r=$?; sleep 0.8; echo "NONE=$r"
 key:enter
 wait:1.0
 expect:NONE=3
-expect:no window shows session nosuchid
+expect:no session matching nosuchid
 type:libertty +swap-pane "$A" "$A"; r=$?; sleep 0.8; echo "SAME=$r"
 key:enter
 wait:1.0

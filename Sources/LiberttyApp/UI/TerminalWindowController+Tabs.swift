@@ -140,16 +140,7 @@ extension TerminalWindowController {
     @discardableResult
     func newTab(command: String? = nil, workingDirectory: String? = nil) -> TerminalTab? {
         do {
-            let s = focusedTerminal.session.size
-            let pane = try Self.makePane(config: config, cols: Int(s.cols), rows: Int(s.rows))
-            pane.fontSize = focusedTerminal.fontSize
-            adopt(pane)
-            // Its shell first — in the folder of the pane focused until now,
-            // and one that can't start leaves no dead tab behind.
-            // A folder asked for is kept; the focused pane's is `working-directory`'s to overrule.
-            try startSession(of: pane, command: command, workingDirectory: workingDirectory ?? focusedWorkingDirectory,
-                             keepDirectory: workingDirectory != nil)
-            let tab = TerminalTab(pane: pane)
+            let tab = try makeTab(inheriting: focusedTerminal, command: command, workingDirectory: workingDirectory)
             let index = (tabs.firstIndex { $0 === selectedTab } ?? tabs.count - 1) + 1
             tabs.insert(tab, at: index)
             select(tab)
@@ -158,6 +149,33 @@ extension TerminalWindowController {
             showError(error)
             return nil
         }
+    }
+
+    /// Start before inserting, so a failed launch leaves no empty tab. A
+    /// script can inherit from a pane other than the one with the keyboard.
+    func makeTab(inheriting source: TerminalView, command: String? = nil, workingDirectory: String? = nil) throws -> TerminalTab {
+        let size = source.session.size
+        let pane = try Self.makePane(config: config, cols: Int(size.cols), rows: Int(size.rows))
+        pane.fontSize = source.fontSize
+        adopt(pane)
+        try startSession(of: pane, command: command, workingDirectory: workingDirectory ?? source.session.workingDirectory,
+                         keepDirectory: workingDirectory != nil)
+        return TerminalTab(pane: pane)
+    }
+
+    /// Insert in the anchor's own workspace without bringing that workspace
+    /// forward. The caller decides whether to reveal the new tab.
+    func insertTab(after anchor: TerminalTab, inheriting source: TerminalView, title: String, command: String?) throws -> TerminalTab? {
+        for (index, group) in workspaceTabs.enumerated() {
+            guard let position = group.firstIndex(where: { $0 === anchor }) else { continue }
+            let tab = try makeTab(inheriting: source, command: command)
+            tab.titleOverride = ProgramStatusStore.sanitize(title)
+            if index == activeWorkspace { tabs.insert(tab, at: position + 1) }
+            else { workspaces[index].tabs.insert(tab, at: position + 1) }
+            updateSidebar()
+            return tab
+        }
+        return nil
     }
 
     /// A tab showing a session liberttyd already runs (`libertty +attach`, a
@@ -263,6 +281,24 @@ extension TerminalWindowController {
         let tab = tabs.remove(at: from)
         tabs.insert(tab, at: max(0, min(tabs.count, to)))
         updateSidebar()
+    }
+
+    /// A script addresses the tab by its session, and the destination by
+    /// its position within that workspace. Leave the front tab alone.
+    func moveTab(_ tab: TerminalTab, toPosition position: Int) -> Bool {
+        for (workspace, group) in workspaceTabs.enumerated() {
+            guard let from = group.firstIndex(where: { $0 === tab }) else { continue }
+            guard position > 0, position <= group.count else { return false }
+            if workspace == activeWorkspace {
+                moveTab(from: from, to: position - 1)
+            } else if from != position - 1 {
+                workspaces[workspace].tabs.remove(at: from)
+                workspaces[workspace].tabs.insert(tab, at: position - 1)
+                updateSidebar()
+            }
+            return true
+        }
+        return false
     }
 
     /// `move_tab:N` (Ghostty's): the tab in front `offset` places along the

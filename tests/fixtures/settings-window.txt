@@ -12,6 +12,23 @@ settings:press:Above
 expect-settings:Above=1
 expect-config-change:tab-bar = top
 shot:settings-interface.png
+# Subpages keep their parent selected. Command-[ and Command-] follow navigation history.
+settings:press:Customize Tabs
+expect-settings:page=Customize Tabs
+expect-settings:Interface=Selected
+expect-settings:Comfortable=1
+shot:settings-tabs.png
+settings:back
+expect-settings:page=Interface
+settings:forward
+expect-settings:page=Customize Tabs
+settings:back
+settings:press:Customize Panes
+expect-settings:page=Customize Panes
+expect-settings:Interface=Selected
+shot:settings-panes.png
+settings:press:General
+expect-settings:page=General
 # Themes, from the sidebar: a light theme chosen writes only the light half of theme.
 settings:press:Themes
 wait:0.5
@@ -24,9 +41,14 @@ shot:settings-themes.png
 settings:search:cursor
 expect-settings:page=Terminal
 shot:settings-terminal.png
-# remote-control is found under Integrations (libertty +set doesn't change it).
+# Exact config keys jump directly into a subpage.
+settings:search:active-border-opacity
+expect-settings:page=Customize Panes
+settings:search:font-style-bold
+expect-settings:page=Advanced Font Settings
+# remote-control is found under General (libertty +set doesn't change it).
 settings:search:remote control
-expect-settings:page=Integrations
+expect-settings:page=General
 # ssh's TERM and terminfo are with the hosts, which the page lists.
 settings:search:ssh-terminfo
 expect-settings:page=Remote Hosts

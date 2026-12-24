@@ -29,6 +29,36 @@ struct SettingsTests {
         }
     }
 
+    @Test func everyPageHasOneEntryPoint() {
+        let sidebar = SettingsPage.sidebarGroups.flatMap { $0 }
+        var destinations = sidebar
+        for item in SettingsRegistry.items {
+            guard case .link(let page) = item.kind else { continue }
+            #expect(page.parent == item.page)
+            #expect(sidebar.contains(item.page))
+            #expect(SettingsLocation.page(page).sidebarPage == item.page)
+            #expect(!SettingsRegistry.items(on: page).isEmpty)
+            destinations.append(page)
+        }
+        #expect(Set(destinations) == Set(SettingsPage.allCases))
+        #expect(destinations.count == SettingsPage.allCases.count)
+    }
+
+    @Test func searchUsesExactKeysAndPagePaths() {
+        let pages: [String: SettingsPage] = [
+            "remote-control": .general, "language": .general, "tab-bar": .interface,
+            "sidebar-rows": .tabs, "active-border-opacity": .panes, "font-style-bold": .font,
+        ]
+        for (key, page) in pages {
+            let match = SettingsRegistry.search(key).first
+            #expect(match?.key == key)
+            #expect(match?.page == page)
+        }
+        #expect(SettingsRegistry.search("Customize Tabs").first?.id == "page:tabs")
+        #expect(SettingsRegistry.search("Interface sidebar-rows").first?.page == .tabs)
+        #expect(SettingsRegistry.search("Match program backgrounds").first?.key == "window-padding-color")
+    }
+
     /// Each section of a page has a title of its own: the page tells its
     /// sections apart by it, and a footer goes under the section it names
     /// (the startup command's under Shell, once shown under a second Shell).
@@ -96,6 +126,15 @@ struct SettingsTests {
 /// each would write given a config, and what the config's diagnostics say
 /// when a setting can't do what the action asks.
 struct SettingActionTests {
+    @Test func paddingColorStillSupportsExistingToggleBindings() throws {
+        let action = try #require(Action("toggle_setting:window-padding-color"))
+        var config = Config()
+        for (before, after) in [("background", "extend"), ("extend", "background"), ("extend-always", "background")] {
+            #expect(config.set("window-padding-color", before) == nil)
+            #expect(SettingActions.next(action, in: config)?.value == after)
+        }
+    }
+
     private func problem(_ text: String) -> String? {
         let parts = text.split(separator: ":", maxSplits: 1).map(String.init)
         return SettingActions.parse(parts[0], parts.count > 1 ? parts[1] : nil).problem

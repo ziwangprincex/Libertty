@@ -1,5 +1,6 @@
 import AppKit
 import LiberttyCore
+import ServiceManagement
 import SwiftUI
 
 /// SwiftUI's `State` as the property wrapper it is: from macOS 27's SDK `@State`
@@ -37,6 +38,9 @@ struct SettingsForm: View {
     var body: some View {
         // (Search's target scrolls itself into view: SearchHighlight.)
         Form {
+            if page == .font {
+                Section { FontPreview(config: model.config) }
+            }
             ForEach(Self.sections(of: page), id: \.title) { section in
                 Section {
                     ForEach(section.rows) { row in
@@ -216,6 +220,20 @@ struct SettingsRow: View {
                 }
             case .text(let placeholder):
                 TextRow(model: model, item: item, placeholder: placeholder)
+            case .link(let page):
+                Button { model.go(.page(page)) } label: {
+                    HStack(spacing: 10) {
+                        RowLabel(model: model, item: item)
+                        Spacer()
+                        LineIcons.view("chevron.right", size: 13, color: .secondary)
+                            .accessibilityHidden(true)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(item.title)
+                .accessibilityHint(item.help)
+                .probeAnchor(item.title)
             case .custom:
                 CustomRow(model: model, item: item)
             }
@@ -244,7 +262,11 @@ struct PickerRow: View {
             RowLabel(model: model, item: item)
         }
         if segmented {
-            picker.pickerStyle(.segmented).fixedSize()
+            HStack(spacing: 12) {
+                RowLabel(model: model, item: item)
+                Spacer(minLength: 0)
+                picker.pickerStyle(.segmented).labelsHidden().fixedSize()
+            }
         } else {
             picker.pickerStyle(.menu)
         }

@@ -27,8 +27,16 @@ enum CLI {
         if Askpass.requested { Askpass.run(prompt: args.first ?? "") }  // ssh asking, while connecting to a host
         if args.first == "+clipboard-ask" { ClipboardAsk.run(arguments: Array(args.dropFirst())) }  // a program asking to read the clipboard
         if args.first == "--validate-config" { exit(validate([])) }  // the original spelling
-        guard let command = args.first, command.hasPrefix("+") else { return }
-        var rest = Array(args.dropFirst())
+        guard let name = args.first, name.hasPrefix("+") else { return }
+        do { exit(try dispatch(ResourceCLI.route(name, args: Array(args.dropFirst())))) }
+        catch let error as AutomationAPI.Failure { fail(error.message); exit(error.code) }
+        catch let error as AutomationAPI.Usage { fail(error.description); exit(ExitCode.usage) }
+        catch { fail(error.localizedDescription); exit(ExitCode.failure) }
+    }
+
+    private static func dispatch(_ route: ResourceCLI.Route) throws -> Int32 {
+        let command = route.command
+        var rest = route.args
         // `--host HOST`: the session commands talk to that machine's liberttyd (over ssh).
         switch hostOption(rest, of: command) {
         case .none: break
@@ -45,11 +53,17 @@ enum CLI {
             fail(refusal)
             exit(ExitCode.failure)
         }
+        if host != nil, !store.config.remoteControl, command == "+open" || command == "+rename-session" {
+            fail(RemoteControlPolicy.message)
+            return ExitCode.failure
+        }
+        if command == "+attach", host != nil { return attach(rest) }
+        rest = try ResourceCLI.resolved(.init(command: command, args: rest), address: daemon)
         let status: Int32
         switch command {
         case "+help", "+h": status = help()
         case "+version": print(version); status = 0
-        case "+show-config": status = showConfig(rest)
+        case "+show-config": status = try showConfig(rest)
         case "+get": status = get(rest)
         case "+set": status = set(rest)
         case "+unset": status = unset(rest)
@@ -61,15 +75,20 @@ enum CLI {
                 if rest.contains("--styles") { FontSet.faces(of: family).forEach { print("  " + $0.style) } }
             }
             status = 0
-        case "+list-keybinds": status = listKeybinds(rest)
-        case "+list-actions": status = listActions()
+        case "+list-keybinds": status = try listKeybinds(rest)
+        case "+list-actions": status = try listActions(rest)
         case "+validate-config": status = validate(rest)
         case "+edit-config": status = editConfig()
         case "+import-ghostty": status = GhosttyImport.run(rest)
         case "+migrate-prompt": status = MigrationPrompt.run(rest)
         case "+action": status = action(rest)
         case "+new-window", "+new-tab": status = newWindow(rest, tab: command == "+new-tab")
-        case "+open": status = openFiles(rest)
+        case "+open": status = host == nil ? openFiles(rest) : CopyCLI.open(rest)
+        case "+cp": status = CopyCLI.run(rest)
+        case "+whoami": status = try ResourceCLI.whoami(rest)
+        case "+target": status = try ResourceCLI.target(rest)
+        case "+inspect": status = try ResourceCLI.inspect(rest)
+        case "+inspect-client": status = try ResourceCLI.client(rest)
         case "+browser": status = browser(rest)
         case "+connect": status = connect(rest)
         case "+diff": status = diff(rest)
@@ -78,9 +97,12 @@ enum CLI {
         case "+list-sessions": status = listSessions(rest)
         case "+list-panes": status = listPanes()
         case "+ports": status = ports(rest)
+        case "+tab": status = TabCLI.tab(rest)
+        case "+zoom": status = TabCLI.zoom(rest)
         case "+tabs": status = LayoutCLI.tabs(rest)
         case "+layout": status = LayoutCLI.layout(rest)
         case "+new-session": status = newSession(rest)
+        case "+run": status = try runCommand(RunRequest(rest))
         case "+capture": status = capture(rest)
         case "+send": status = send(rest)
         case "+send-key": status = sendKey(rest)
@@ -89,6 +111,7 @@ enum CLI {
         case "+update": status = update(rest)
         case "+wait": status = waitSession(rest)
         case "+events": status = events(rest)
+        case "+api": status = APICLI.run(rest)
         case "+do": status = LuaCLI.run(rest)
         case "+prompt": status = prompt(rest)
         case "+queue": status = QueueCLI.run(rest)
@@ -121,7 +144,7 @@ enum CLI {
             fail("unknown command \(command); see libertty +help")
             status = 2
         }
-        exit(status)
+        return status
     }
 
     /// Set with `--host`; nil for this Mac's liberttyd.
@@ -142,7 +165,7 @@ enum CLI {
         guard CLISpec.command(named: command)?.hostable == true || command == "+attach" else { return .none }
         let own = args.prefix { $0 != "-e" && $0 != "--" }
         guard let i = own.firstIndex(of: "--host") else { return .none }
-        guard i + 1 < own.count, !own[i + 1].hasPrefix("-") else { return .missing }
+        guard i + 1 < own.count, !own[i + 1].isEmpty, !own[i + 1].hasPrefix("-"), !own.dropFirst(i + 2).contains("--host") else { return .missing }
         var rest = args
         rest.removeSubrange(i...(i + 1))
         return .given(own[i + 1], rest: rest)
@@ -186,12 +209,18 @@ enum CLI {
 
           libertty +list-themes [--path]    built-in themes, ~/.config/libertty/themes, and Rex's and Ghostty's if installed
           libertty +list-fonts [--styles]   monospaced font families (--styles: their faces, for font-style)
-          libertty +list-keybinds [--default]
+          libertty +config check|get|set|unset|show|reload
+          libertty +list-keybinds [--default] [--json]     also +keymap
+          libertty +actions [--json]        alias of +list-actions
           libertty +list-actions            what keybinds (and +action) can do
 
           libertty +action ACTION           do it in the running Libertty, e.g. libertty +action new_split:right
           libertty +new-window [--cwd DIR] [-e COMMAND...]
           libertty +new-tab [--cwd DIR] [-e COMMAND...]
+          libertty +cp [-r] [--host HOST] SOURCE... DESTINATION
+                                         SFTP, one side HOST:PATH (or :PATH with --host)
+          libertty +open --host HOST [--split] FILE...
+                                         download a read-only preview, with no writeback
           libertty +open [--split] [--edit] [--wait] FILE[:LINE]...
                                          show Markdown (rendered) or source files in a tab, or with
                                          --split beside the focused terminal; --edit in the editor;
@@ -220,13 +249,35 @@ enum CLI {
                                          agent changed in its last turn here; --branch: since the default branch
 
         Sessions (kept by liberttyd; they outlive the app — see session-persistence):
+          libertty +whoami [--json]         show the local user, server and current session
+          libertty +target resolve TARGET | complete [PREFIX] [--json]
+                                         use an ID, 4-7 hex digits at either end, @label, or '#N' in creation order
+          libertty +inspect [TARGET] [--json]
+          libertty +session list|inspect|new|rename|kill|attach|wait
+          libertty +block list|inspect|new|focus|split|capture|send|send-key|zoom|move|swap|resize|kill|wait|ports
+          libertty +client list | inspect PID [--json]
+                                         short forms include +ls, +list, +new, +kill, +move, +swap, +resize, +server
           libertty +list-sessions [--json]  every session: id, process, size, windows showing it, directory, name
           libertty +list-panes           every pane of the running Libertty: session, text size and font, cell, scale, grid
           libertty +tabs [--all] [--json]   the windows' tabs whose sessions liberttyd keeps: window, tab (* selected),
                                          workspace, panes, title; --all: every Mac's that liberttyd keeps
           libertty +layout [--all] [--json] the same as a tree: each tab's splits, and the session in each pane
+          libertty +tab list [--all] [--json] | inspect [ID] [--json]
+                                         +window is another name for +tab
+          libertty +tab move [ID] --to N     move within the workspace, starting at 1
+          libertty +tab close [ID]           request a normal close with confirmation when needed
+          libertty +tab new [ID] [--title NAME] [--no-focus] [-e COMMAND...]
+                                         open a tab next to the one containing ID and print the new session ID
+          libertty +tab rename [ID] NAME    rename that tab ("" restores its automatic title)
+          libertty +tab select [ID]         select that tab, keeping its last focused pane
+          libertty +zoom [ID] [--on|--off]  zoom a pane or restore its split (toggle by default)
+                                         +tab and +zoom need a running app. ID defaults to this pane locally.
+                                         With --host, give a session ID on that host.
           libertty +ports [ID] [--json]     the TCP ports a session's programs listen on (a dev server's),
                                          with the program's name: liberttyd looks, on a host too
+          libertty +run [--wait] [--no-focus] [--split TARGET] [--cwd DIR] [--label NAME] [--env NAME=VALUE]... -- PROGRAM [ARG...]
+                                         print the session ID and optionally wait for the program's exit code
+                                         arguments are literal. Opens a tab if the local app is running unless --no-focus.
           libertty +new-session [--cwd DIR] [--worktree BRANCH [--base REF]] [--label NAME] [--env NAME=VALUE]... [-e COMMAND...]
                                          start one without a window (Libertty shows it at its next launch);
                                          --worktree: in a git worktree of its own, on a new branch;
@@ -252,6 +303,10 @@ enum CLI {
                                          command-finished, prompt, title, directory, label, input-mode, bell,
                                          program, ports, progress, status (OSC 7501: --for working,waiting,done,error);
                                          --once: the first
+          libertty +api list [--json]       list the methods available to scripts
+          libertty +api describe METHOD    show the input and output schemas as JSON
+          libertty +api call METHOD [JSON|@FILE|-] [--json]
+                                         call a method with a JSON object and print the result (--json indents)
           libertty +prompt ID TEXT... [--quiet MS] [--timeout SECONDS] [-n LINES]
                                          ask another agent: type TEXT and Return, wait until its screen has been
                                          quiet MS ms (3000), print its last LINES lines (40)
@@ -340,11 +395,13 @@ enum CLI {
                                          Libertty keeps TERM=xterm-ghostty there (ssh-terminfo = true: by itself)
           --host HOST                    with +list-sessions, +new-session, +capture, +send, +send-key,
                                          +kill-session, +wait, +events, +ports, +tabs, +layout, +split, +move-pane, +forward,
-                                         +rename-session, +prompt, +daemon or +clients: that machine's sessions
+                                         +tab, +zoom, +api, +do, +rename-session, +prompt, +daemon, +clients, +run,
+                                         +swap-pane, +resize-pane, +focus, +target, +inspect, +whoami, +open or +cp
                                          (before -e: what follows it is the command's own)
 
-        With remote-control = false (Settings ▸ Integrations), commands may read but not drive Libertty:
-        +split, +send, +focus, +action, +new-window, +new-session, +kill-session, +do, +set, +daemon stop… are refused.
+        With remote-control = false (Settings ▸ General), commands may read but not drive Libertty:
+        +tab changes, +zoom, +split, +send, +focus, +action, +new-window, +new-session, +kill-session, +do, +set, +daemon stop, +run, +cp, +open --host
+        and write operations in +api are refused.
 
         Exit status: 0 done, 1 failed, 2 usage, 3 no such session, pane or conversation, 4 liberttyd or
         Libertty unreachable, 5 busy (+pick, +input: the window is asking already), 124 out of time (+wait,
@@ -355,7 +412,7 @@ enum CLI {
 
     // MARK: Reading
 
-    private static func showConfig(_ args: [String]) -> Int32 {
+    private static func showConfig(_ args: [String]) throws -> Int32 {
         let defaults = Config()
         let config = args.contains("--default") ? defaults : store.config
         let changesOnly = args.contains("--changes")
@@ -369,7 +426,7 @@ enum CLI {
             }
             for v in values { print("\(key) = \(v)") }
         }
-        if args.contains("--keybinds") { return listKeybinds([]) }
+        if args.contains("--keybinds") { return try listKeybinds([]) }
         return 0
     }
 
@@ -553,9 +610,17 @@ enum CLI {
         return 0
     }
 
-    private static func listKeybinds(_ args: [String]) -> Int32 {
+    private static func listKeybinds(_ args: [String]) throws -> Int32 {
         let table = args.contains("--default") ? Keybinds(entries: []) : store.keybinds
         let modes = table.modeBindings
+        if args.contains("--json") {
+            var rows = table.global.map { ["keys": "global:" + $0.trigger.configString, "action": $0.action.configString] }
+            rows += table.local.map { ["keys": $0.trigger.configString, "action": $0.action.configString] }
+            rows += table.sequences.map { ["keys": $0.triggers.configString, "action": $0.action.configString] }
+            rows += modes.map { ["keys": $0.keys, "action": $0.action] }
+            try ResourceCLI.printJSON(["bindings": rows])
+            return ExitCode.ok
+        }
         // Each column kept apart: one expression over all of them is more
         // than the compiler can type in time.
         var widths: [Int] = []
@@ -582,7 +647,11 @@ enum CLI {
         return 0
     }
 
-    private static func listActions() -> Int32 {
+    private static func listActions(_ args: [String]) throws -> Int32 {
+        if args.contains("--json") {
+            try ResourceCLI.printJSON(["actions": Action.catalog.map { ["name": $0.0, "description": $0.1] }])
+            return ExitCode.ok
+        }
         let width = Action.catalog.map(\.0.count).max() ?? 0
         for (name, doc) in Action.catalog {
             print(name.padding(toLength: width, withPad: " ", startingAt: 0) + "  " + doc)
@@ -659,7 +728,7 @@ enum CLI {
     // MARK: Sessions (liberttyd)
 
     private static func sessionArgument(_ args: [String], usage: String) -> String? {
-        guard let id = args.first(where: { !$0.hasPrefix("--") }) ?? ProcessInfo.processInfo.environment["LIBERTTY_SESSION"] else {
+        guard let id = args.first(where: { !$0.hasPrefix("--") }) ?? ResourceCLI.currentSession else {
             fail("usage: libertty \(usage)")
             return nil
         }
@@ -688,9 +757,9 @@ enum CLI {
     /// [--no-focus] [-e COMMAND...]`: a new pane beside the one showing session
     /// ID (this pane's without it), in the running Libertty. Prints the new
     /// pane's session ID.
-    private static func split(_ args: [String]) -> Int32 {
+    private static func split(_ args: [String], exits: Connection? = nil) -> Int32 {
         let usage = "usage: libertty +split [ID] [--right|--left|--down|--up] [--ratio PERCENT] [--cwd DIR] [--no-focus] [--keep-open] [-e COMMAND...]"
-        var beside = ProcessInfo.processInfo.environment["LIBERTTY_SESSION"].flatMap { $0.isEmpty ? nil : $0 }
+        var beside = ResourceCLI.currentSession
         var direction = "right", ratio = 50, cwd = "", command = "", focus = true, keepOpen = false
         var label = ""
         // `--env NAME=VALUE`, or `--env NAME` for what this shell has.
@@ -761,7 +830,7 @@ enum CLI {
            let data = try? JSONSerialization.data(withJSONObject: environment, options: [.sortedKeys]) {
             env = String(decoding: data, as: UTF8.self)
         }
-        let answer = RemoteControl.request(["kind": "split", "beside": beside, "direction": direction,
+        let answer = RemoteControl.request(["kind": "split", "host": host?.destination ?? "", "beside": beside, "direction": direction,
                                             "share": String(Double(ratio) / 100), "cwd": cwd, "command": command,
                                             "focus": focus ? "1" : "0", "keepOpen": keepOpen ? "1" : "0",
                                             "label": label, "env": env], timeout: 10)
@@ -770,9 +839,18 @@ enum CLI {
             let id = answer?["session"] ?? ""
             guard !id.isEmpty else {
                 fail("made, outside liberttyd (session-persistence = false?): it has no session ID")
-                return 0
+                return exits == nil ? ExitCode.ok : ExitCode.failure
             }
             print(id)
+            if let exits {
+                fflush(stdout)
+                while let frame = exits.receive() {
+                    guard frame.kind == .event, frame.json["id"] as? String == id,
+                          let status = frame.json["status"] as? Int else { continue }
+                    return Int32(truncatingIfNeeded: status)
+                }
+                return gone()
+            }
             return 0
         case "no-pane":
             fail("no window shows session \(beside) (libertty +list-sessions; +attach \(beside) shows one)")
@@ -794,7 +872,7 @@ enum CLI {
     /// Tab N is of the pane's own window and workspace.
     private static func movePane(_ args: [String]) -> Int32 {
         let usage = "usage: libertty +move-pane [ID] --new-tab | --tab N | --new-window | --beside OTHER [--right|--left|--down|--up]"
-        var id = ProcessInfo.processInfo.environment["LIBERTTY_SESSION"].flatMap { $0.isEmpty ? nil : $0 }
+        var id = ResourceCLI.currentSession
         var to: String?
         var side = "right"
         var i = 0
@@ -818,7 +896,7 @@ enum CLI {
         }
         guard let id, let to else { fail(usage); return 2 }
         guard liberttyRunning else { fail("Libertty isn't running"); return ExitCode.unreachable }
-        let answer = RemoteControl.request(["kind": "move-pane", "id": id, "to": to, "side": side], timeout: 10)
+        let answer = RemoteControl.request(["kind": "move-pane", "host": host?.destination ?? "", "id": id, "to": to, "side": side], timeout: 10)
         switch answer?["result"] {
         case "moved":
             return 0
@@ -838,19 +916,19 @@ enum CLI {
     /// places (Rex's swap). Without ID, this pane.
     private static func swapPane(_ args: [String]) -> Int32 {
         let usage = "usage: libertty +swap-pane [ID] OTHER"
-        let mine = ProcessInfo.processInfo.environment["LIBERTTY_SESSION"].flatMap { $0.isEmpty ? nil : $0 }
+        let mine = ResourceCLI.currentSession
         let ids = args.filter { !$0.hasPrefix("-") }
         guard args.count == ids.count, let (id, other) = ids.count == 2 ? (ids[0], ids[1]) : ids.count == 1 ? mine.map({ ($0, ids[0]) }) : nil
         else { fail(usage); return 2 }
         guard liberttyRunning else { fail("Libertty isn't running"); return ExitCode.unreachable }
-        return arrangeAnswer(RemoteControl.request(["kind": "swap-pane", "id": id, "with": other], timeout: 10), id: id, done: "swapped")
+        return arrangeAnswer(RemoteControl.request(["kind": "swap-pane", "host": host?.destination ?? "", "id": id, "with": other], timeout: 10), id: id, done: "swapped")
     }
 
     /// `+resize-pane [ID] --right|--left|--down|--up POINTS | --equalize`:
     /// the divider on that side of the pane moves (Ghostty's resize_split).
     private static func resizePane(_ args: [String]) -> Int32 {
         let usage = "usage: libertty +resize-pane [ID] --right|--left|--down|--up POINTS | --equalize"
-        var id = ProcessInfo.processInfo.environment["LIBERTTY_SESSION"].flatMap { $0.isEmpty ? nil : $0 }
+        var id = ResourceCLI.currentSession
         var direction: String?, points = 0
         var i = 0
         while i < args.count {
@@ -867,7 +945,7 @@ enum CLI {
         }
         guard let id, let direction else { fail(usage); return 2 }
         guard liberttyRunning else { fail("Libertty isn't running"); return ExitCode.unreachable }
-        let answer = RemoteControl.request(["kind": "resize-pane", "id": id, "direction": direction, "points": String(points)], timeout: 10)
+        let answer = RemoteControl.request(["kind": "resize-pane", "host": host?.destination ?? "", "id": id, "direction": direction, "points": String(points)], timeout: 10)
         return arrangeAnswer(answer, id: id, done: "resized")
     }
 
@@ -893,7 +971,7 @@ enum CLI {
         let id: String, name: String
         switch args.count {
         case 1:
-            guard let mine = ProcessInfo.processInfo.environment["LIBERTTY_SESSION"], !mine.isEmpty else {
+            guard let mine = ResourceCLI.currentSession else {
                 fail(usage + " (outside a Libertty session, give its ID)")
                 return 2
             }
@@ -993,7 +1071,7 @@ enum CLI {
             print(String(decoding: (try? encoder.encode(sessions)) ?? Data(), as: UTF8.self))
             return 0
         }
-        let mine = ProcessInfo.processInfo.environment["LIBERTTY_SESSION"]
+        let mine = ResourceCLI.currentSession
         for s in sessions {
             var name = ""
             if host == nil {
@@ -1064,7 +1142,29 @@ enum CLI {
         var sessions: [SessionPorts]
     }
 
-    private static func newSession(_ args: [String]) -> Int32 {
+    private static func runCommand(_ run: RunRequest) throws -> Int32 {
+        let args = run.options + ["-e", run.command]
+        if let target = run.split {
+            let id = try SessionTarget.resolve(target, address: daemon)
+            // Subscribe before splitting. Even a program which finishes
+            // before the app replies will have its exit status queued.
+            var exits: Connection?
+            if run.wait {
+                guard let c = daemon.connect() else { return gone() }
+                c.send(.hello, json: ["version": Wire.version, "client": "cli +run"])
+                guard let welcome = c.receive(), welcome.kind == .welcome,
+                      (welcome.json["features"] as? [String] ?? []).contains("events") else { return gone() }
+                c.send(.events, json: ["kinds": ["session-ended"]])
+                guard c.receive()?.json["ok"] as? Bool == true else { return gone() }
+                exits = c
+            }
+            return split([id] + (run.focus ? [] : ["--no-focus"]) + args, exits: exits)
+        }
+        return newSession(args, wait: run.wait, show: run.focus)
+    }
+
+    private static func newSession(_ args: [String], wait: Bool = false, show: Bool = false) -> Int32 {
+        var explicitDirectory = false
         var directory = FileManager.default.currentDirectoryPath
         var command: String?
         var worktree: String?, base: String?
@@ -1075,7 +1175,13 @@ enum CLI {
             switch args[i] {
             case "--cwd":
                 guard i + 1 < args.count else { fail("--cwd needs a directory"); return 2 }
-                directory = URL(fileURLWithPath: (args[i + 1] as NSString).expandingTildeInPath).standardizedFileURL.path
+                explicitDirectory = true
+                if host != nil {
+                    guard args[i + 1].hasPrefix("/") else { fail("--cwd on a host takes an absolute path"); return 2 }
+                    directory = args[i + 1]
+                } else {
+                    directory = URL(fileURLWithPath: (args[i + 1] as NSString).expandingTildeInPath).standardizedFileURL.path
+                }
                 i += 2
             case "--label":
                 guard i + 1 < args.count else { fail("--label needs a name"); return 2 }
@@ -1128,9 +1234,9 @@ enum CLI {
         if let host {
             do { try host.prepare() } catch { fail("\(host.destination): \(error.localizedDescription)"); return ExitCode.unreachable }
             // There, the directory is the host's (its home unless --cwd).
-            let cwd = args.contains("--cwd") ? directory : nil
+            let cwd = explicitDirectory ? directory : nil
             guard var r = host.createRequest(id: id, command: command, workingDirectory: cwd, size: size, config: config) else { return 1 }
-            for (key, value) in environment { r.environment[key] = value }
+            for (key, value) in environment where key != "LIBERTTY_SESSION" { r.environment[key] = value }
             request = r
         } else {
             guard let exe = Persistence.daemonExecutable,
@@ -1148,11 +1254,28 @@ enum CLI {
         do {
             // Created attached to this connection; it detaches as we exit.
             let remote = try RemotePTY.create(request, address: daemon, queue: DispatchQueue(label: "libertty.cli"))
-            remote.detach()
+            if !wait { remote.detach() }
             if !label.isEmpty {
                 _ = DaemonClient.request(.rename, json: ["id": id, "label": label], needing: "label", address: daemon)
             }
             print(id)
+            fflush(stdout)
+            if show, host == nil, liberttyRunning {
+                RemoteControl.post(["kind": "attach", "id": id, "tab": "1"])
+            }
+            if wait {
+                // Use the creation connection. A second +wait would miss
+                // short-lived processes that have already been reaped.
+                let done = DispatchSemaphore(value: 0)
+                var code: Int32 = ExitCode.failure
+                remote.onExit = { status in
+                    code = PTY.exitCode(fromWaitStatus: status)
+                    done.signal()
+                }
+                remote.startReading()
+                withExtendedLifetime(remote) { done.wait() }
+                return code
+            }
             return 0
         } catch {
             fail("\(error)")
@@ -1184,7 +1307,7 @@ enum CLI {
                 id = a
             }
         }
-        guard let id = id ?? ProcessInfo.processInfo.environment["LIBERTTY_SESSION"] else {
+        guard let id = id ?? ResourceCLI.currentSession else {
             fail("usage: libertty \(usage)")
             return 2
         }
@@ -1318,7 +1441,7 @@ enum CLI {
                 return 2
             }
         }
-        guard let id = id ?? ProcessInfo.processInfo.environment["LIBERTTY_SESSION"] else { fail(usage); return 2 }
+        guard let id = id ?? ResourceCLI.currentSession else { fail(usage); return 2 }
         guard let c = daemon.connect() else { fail("liberttyd isn't running"); return ExitCode.unreachable }
         let start = Date()
         if let timeout { c.setReceiveTimeout(timeout) }
@@ -1500,12 +1623,14 @@ enum CLI {
     }
 
     private static func focusSession(_ args: [String]) -> Int32 {
-        guard let id = args.first ?? ProcessInfo.processInfo.environment["LIBERTTY_SESSION"] else {
+        guard args.count <= 1, let id = args.first ?? ResourceCLI.currentSession else {
             fail("usage: libertty +focus ID")
             return 2
         }
         guard liberttyRunning else { fail("Libertty isn't running"); return ExitCode.unreachable }
-        switch RemoteControl.request(["kind": "focus", "id": id], timeout: 5)?["result"] {
+        let answer = RemoteControl.request(["kind": "focus", "host": host?.destination ?? "", "id": id], timeout: 5)
+        switch answer?["result"] {
+        case "ambiguous": fail(answer?["message"] ?? "ambiguous pane"); return ExitCode.notFound
         case "focused": return 0
         case "no-pane":
             fail("no window shows session \(id) (libertty +list-sessions; +attach \(id) shows one)")
@@ -1606,7 +1731,7 @@ enum CLI {
         return 0
     }
 
-    private static func openFiles(_ args: [String]) -> Int32 {
+    static func openFiles(_ args: [String]) -> Int32 {
         let usage = "usage: libertty +open [--split] [--edit] [--wait] FILE[:LINE]..."
         let beside = args.contains("--split")
         // --wait (as EDITOR): in the editor, and back only once it's closed.
@@ -1686,7 +1811,7 @@ enum CLI {
     /// comes back in a private file, announced by a notification (BrowserAutomation).
     private static func browser(_ args: [String]) -> Int32 {
         let request: BrowserAutomation.Request
-        switch BrowserAutomation.parse(args, caller: ProcessInfo.processInfo.environment["LIBERTTY_SESSION"]) {
+        switch BrowserAutomation.parse(args, caller: ResourceCLI.currentSession) {
         case .success(let made): request = made
         case .failure(let why):
             fail(why.text)

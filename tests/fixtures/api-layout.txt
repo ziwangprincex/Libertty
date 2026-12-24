@@ -1,0 +1,88 @@
+# +api and +do use the same requests against this probe's windows.
+type:A=$LIBERTTY_SESSION; libertty +api call tabRename "{\"id\":\"$A\",\"title\":\"FIRST\"}"
+key:enter
+wait:1
+expect-selected:FIRST
+type:T=$(libertty +do -e 'return assert(libertty.call("tabNew", {id=libertty.session_id,title="SECOND",focus=false})).session' | tr -d '"'); echo "TAB=${#T}"
+key:enter
+wait:1.5
+expect:TAB=8
+expect-tab-count:2
+expect-selected:FIRST
+expect-tab:SECOND
+type:libertty +api call tabMove "{\"id\":\"$T\",\"to\":1}"
+key:enter
+wait:1
+expect-selected:FIRST
+tab:1
+expect-selected:SECOND
+tab:2
+expect-selected:FIRST
+# A host-scoped request must never fall back to the Mac's copy.
+type:libertty +api call tabSelect --host nowhere "{\"id\":\"$T\"}"; echo "OTHER=$?"
+key:enter
+wait:1
+expect:OTHER=3
+expect-selected:FIRST
+type:libertty +api call split --host nowhere "{\"id\":\"$A\"}"; echo "REMOTE=$?"
+key:enter
+wait:1
+expect:REMOTE=3
+expect-panes:1
+expect-selected:FIRST
+type:libertty +api call tabSelect "{\"id\":\"$T\"}"
+key:enter
+wait:1
+expect-selected:SECOND
+type:A=$LIBERTTY_SESSION; B=$(libertty +do -e 'return assert(libertty.call("split",{id=libertty.session_id,focus=false})).session' | tr -d '"'); echo "PANE=${#B}"
+key:enter
+wait:2
+expect:PANE=8
+expect-layout:h50(a,b)
+expect-focus:1
+type:libertty +api call zoom "{\"id\":\"$A\",\"mode\":\"on\"}"
+key:enter
+wait:1
+expect-zoomed:yes
+type:libertty +do -e 'return libertty.call("zoom",{id=libertty.session_id,mode="off"})'
+key:enter
+wait:1
+expect-zoomed:no
+type:libertty +api call swapPane "{\"id\":\"$A\",\"with\":\"$B\"}"
+key:enter
+wait:1
+expect-layout:h50(b,a)
+type:libertty +api call resizePane "{\"id\":\"$A\",\"direction\":\"left\",\"points\":64}"
+key:enter
+wait:1
+expect-layout:h40(b,a)
+type:libertty +api call movePane "{\"id\":\"$B\",\"to\":\"beside:$A\",\"direction\":\"down\"}"
+key:enter
+wait:1
+expect-layout:v50(a,b)
+type:libertty +api call focus "{\"id\":\"$B\"}"
+key:enter
+wait:1
+expect-focus:2
+type:libertty +do -e 'return "PANES=" .. assert(libertty.call("tabInspect", {id=libertty.session_id})).tab.panes'
+key:enter
+wait:1
+expect:PANES=2
+# Closing another tab uses the normal confirmation sheet. Cancellation
+# leaves both tabs and both sessions in SECOND intact.
+type:sleep 60
+key:enter
+wait:1
+tab:2
+expect-selected:FIRST
+type:libertty +api call tabClose "{\"id\":\"$T\"}"
+key:enter
+wait:1
+expect-sheet:yes
+sheet:Cancel
+wait:0.6
+expect:"pendingConfirmation":true
+expect-tab-count:2
+tab:1
+expect-selected:SECOND
+expect-panes:2

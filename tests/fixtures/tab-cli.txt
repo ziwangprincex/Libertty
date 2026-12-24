@@ -1,0 +1,179 @@
+# +tab targets a session even when its tab is in the background. The tab
+# title is independent of the session label. All sessions use --persist.
+type:libertty +tab rename FIRST; B=$(libertty +tab new --title BACKGROUND --no-focus); echo "MADE=${#B}"
+key:enter
+wait:2.0
+expect:MADE=8
+expect-tab-count:2
+expect-selected:FIRST
+expect-tab:BACKGROUND
+type:libertty +tab rename "$B" SECOND
+key:enter
+wait:0.6
+expect-tab:SECOND
+expect-selected:FIRST
+# No fallback to the Mac's session with the same ID.
+type:libertty +tab rename --host nowhere "$B" WRONG; echo "OTHER=$?"
+key:enter
+wait:1
+expect:OTHER=3
+expect-tab:SECOND
+expect-selected:FIRST
+# A new tab after this one goes before SECOND and takes focus by default.
+type:libertty +tab new --title MIDDLE
+key:enter
+wait:1
+expect-tab-count:3
+expect-selected:MIDDLE
+tab:2
+expect-selected:MIDDLE
+tab:1
+expect-selected:FIRST
+type:libertty +tab select "$B"
+key:enter
+wait:0.6
+expect-selected:SECOND
+# A split can be zoomed repeatedly, toggled back or explicitly restored.
+type:libertty +split --no-focus
+key:enter
+wait:1.5
+expect-focus:1
+expect-layout:h50(a,b)
+type:libertty +zoom --on && libertty +zoom --on
+key:enter
+wait:1
+expect-zoomed:yes
+expect-focus:1
+type:libertty +zoom
+key:enter
+wait:1
+expect-zoomed:no
+expect-layout:h50(a,b)
+# Selecting by the first pane keeps the tab's last focus, zooming it
+# explicitly changes focus.
+action:goto_split:next
+expect-focus:2
+tab:1
+type:libertty +window focus "$B"
+key:enter
+wait:0.7
+expect-selected:SECOND
+expect-focus:2
+tab:1
+type:libertty +zoom "$B" --on
+key:enter
+wait:0.8
+expect-selected:SECOND
+expect-zoomed:yes
+expect-focus:1
+type:libertty +zoom --off && libertty +zoom --off
+key:enter
+wait:1
+expect-zoomed:no
+expect-layout:h50(a,b)
+# Inspecting the tab by a parked ID leaves it parked, while +focus
+# targets the pane itself and restores it.
+action:park_surface
+expect-panes:1
+tab:1
+type:libertty +window inspect "$B" --json | grep -q '"parked":1'; echo "PARKED=$?"
+key:enter
+wait:1
+expect:PARKED=0
+expect-selected:FIRST
+type:libertty +focus "$B"
+key:enter
+wait:1
+expect-selected:SECOND
+expect-panes:2
+expect-focus:1
+# Move SECOND to another workspace. FIRST still has B. Adding a tab by
+# that ID must leave FIRST showing until an explicit select.
+workspace:new:Build
+workspace:1
+expect-selected:SECOND
+action:move_tab_to_workspace:next
+expect-workspace:Default [Build]
+workspace:1
+tab:1
+expect-selected:FIRST
+type:C=$(libertty +tab new "$B" --title BESIDE --no-focus); echo "BESIDE=${#C}"
+key:enter
+wait:1.2
+expect:BESIDE=8
+expect-workspace:[Default] Build
+expect-selected:FIRST
+expect-tab-count:2
+type:libertty +tab close "$C"; echo "HIDDEN=$?"
+key:enter
+wait:0.7
+expect:HIDDEN=1
+expect-workspace:[Default] Build
+type:libertty +tab move "$C" --to 1 && libertty +tab inspect "$C" --json | grep -q '"position":1'; echo "POSITION=$?"
+key:enter
+wait:1.1
+expect:POSITION=0
+expect-selected:FIRST
+# An unsplit tab refuses zoom without changing the workspace or focus.
+type:libertty +zoom "$C" --on; echo "ALONE=$?"
+key:enter
+wait:1
+expect:ALONE=1
+expect-workspace:[Default] Build
+expect-selected:FIRST
+type:libertty +tab select "$C"
+key:enter
+wait:1.2
+expect-workspace:Default [Build]
+expect-selected:BESIDE
+expect-tab-count:3
+expect-zoomed:no
+# Workspace-relative movement keeps the original selection.
+tab:1
+expect-selected:BESIDE
+type:libertty +window move --to 4; echo "RANGE=$?"
+key:enter
+wait:0.7
+expect:RANGE=1
+type:libertty +window move --to 3
+key:enter
+wait:0.7
+expect-selected:BESIDE
+tab:3
+expect-selected:BESIDE
+# A running command can be launched in a background tab. The normal
+# close sheet lets us cancel, then close and undo the same tab.
+type:D=$(libertty +window new --title WORKER --no-focus -e 'echo WORK-$((6*7)); exec /bin/zsh -f')
+key:enter
+wait:1.5
+expect-tab-count:4
+expect-selected:BESIDE
+type:libertty +capture "$D" | grep -q WORK-42; echo "COMMAND=$?"
+key:enter
+wait:1.1
+expect:COMMAND=0
+tab:4
+type:sleep 60
+key:enter
+wait:0.8
+tab:3
+type:libertty +tab close "$D"
+key:enter
+wait:1
+expect-sheet:yes
+sheet:Cancel
+wait:0.5
+expect-tab-count:4
+expect-selected:BESIDE
+type:libertty +window close "$D"
+key:enter
+wait:1
+expect-sheet:yes
+sheet:Close
+wait:0.7
+expect-tab-count:3
+expect-undo:Close Tab
+undo:go
+wait:0.5
+expect-selected:WORKER
+expect-tab-count:4

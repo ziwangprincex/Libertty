@@ -3147,10 +3147,17 @@ enum UIProbe {
         // mouseDown, taking events off the queue until the button comes up:
         // the up must be waiting there already.
         NSApp.postEvent(up, atStart: false)
-        target.mouseDown(with: down)
+        // macOS 27 routes control tracking and SwiftUI gestures through the
+        // window. Custom views such as the terminal still take a direct click.
+        let throughWindow: Bool
+        if #available(macOS 27, *) { throughWindow = target is NSControl || window is SettingsNSWindow }
+        else { throughWindow = false }
+        if throughWindow { window.sendEvent(down) }
+        else { target.mouseDown(with: down) }
         // A view that doesn't track leaves the up queued: it's still due.
         if NSApp.nextEvent(matching: .leftMouseUp, until: Date(), inMode: .default, dequeue: true) != nil {
-            target.mouseUp(with: up)
+            if throughWindow { window.sendEvent(up) }
+            else { target.mouseUp(with: up) }
         }
     }
 

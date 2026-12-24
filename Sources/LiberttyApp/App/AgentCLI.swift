@@ -799,8 +799,18 @@ enum AgentCLI {
         ## Other sessions
 
         - `libertty +list-sessions [--json]` — every session: ID, program, size, folder, name.
+        - `libertty +target resolve TARGET` prints one full ID. Use `@label`, `'#N'` in creation order, or
+          4 to 7 hex digits from either end. Confirm the ID before changing a session. Ambiguity exits 3.
+        - `libertty +run --no-focus --wait -- PROGRAM ARG...` runs literal arguments in a session and exits
+          with the program's status. Add `--split ID` before `--` to run in a new pane alongside ID.
         - `libertty +tabs [--json]`, `libertty +layout [--json]` — the windows' tabs, and (+layout) how each
           tab's panes are split, with each pane's session: which tab a session is in, what's beside it.
+        - `libertty +tab new [ID] [--title NAME] [--no-focus]` opens a shell in the next tab and prints its
+          session ID. `+tab rename [ID] NAME` and `+tab select [ID]` act on the tab containing the session.
+          `+window` is an alias. Inspect with `+tab inspect ID --json` and reorder with `+tab move ID --to N`
+          inside its workspace (first position 1). `+tab close ID` can require confirmation in Libertty.
+        - `libertty +zoom [ID] --on` zooms one pane of a split. Use `--off` to restore the split.
+          Both +tab and +zoom need the running app. Without ID they target this session.
         - `libertty +split [--down] [--ratio PERCENT] [--no-focus] [--label NAME] [--env NAME=VALUE]... -e COMMAND`
           — a pane beside this one running COMMAND (a dev server, a watcher, tests), with PERCENT of the
           space; prints its session ID. `--no-focus` leaves the keyboard here. `--env` sets a variable for
@@ -826,6 +836,8 @@ enum AgentCLI {
           command-finished, prompt, title, directory, label, input-mode (echo, canonical), bell, and status
           (what programs report: `--for waiting,error` only those). `--once`: the first, then exit.
         - `libertty +kill-session ID` — end its program. Only end sessions you started.
+        - `libertty +api list` lists Lua's methods and which can write. Use `+api describe METHOD` for
+          input and output schemas, then `+api call METHOD [JSON|@FILE|-]` for one call with a JSON result.
         - `libertty +do SCRIPT.lua [KEY=VALUE...] [--json] [--for 10m]` — run a Lua 5.4 script for several
           steps at once (`-e CODE` or `-` for stdin instead of a file). `KEY=VALUE` are `libertty.args`; in the
           script `libertty.call("list"|"capture"|"send"|"sendKey"|"kill"|"wait"…, {…})`, `libertty.on(event, fn)`,

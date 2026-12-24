@@ -330,8 +330,23 @@ Rex 和 Libertty 之间剩下的差距，大多出在架构上，不在功能上
 |---|---|---|
 | P0 布局模型进 LiberttyCore | SavedState/SavedWindow/SavedTab/SavedPane 从 App 移到 Core（Linux 也能编译），JSON 与 windows.json 完全一致；加上标签页和分屏的纯函数操作：分屏、关闭（邻居接手焦点）、交换、移动、缩放、调整比例、均分、停放和取回、插入/删除/移动标签页、移到别的 workspace | ✅ `LayoutTests` |
 | P1 liberttyd 读懂并提供布局 | 新请求 `layouts`（feature `layouts`）：交回每台 Mac 的布局 JSON，最新的在前。布局同时写进 socket 旁边的 `.layouts` 文件（0600，原子替换）：guardian 拉起的 liberttyd（`--recover`）能找回窗口；takeover 照旧随会话一起交接；`+daemon stop`、SIGTERM、空闲退出时删掉；重新启动的 liberttyd 丢弃旧文件。`libertty +tabs` / `+layout`（`--all`、`--json`、`--host`）：先请正在运行的 App 立刻存一次（`save-layout`，remote-control = false 时也允许），所以刚 `+split` 完就能看到 | ✅ `layout-test.sh`（takeover、崩溃恢复、停止、重启都覆盖）、`LayoutCLITests` |
-| P2 liberttyd 成为布局的权威 | App 按 liberttyd 的布局树渲染；`+tab new/rename/close/select`、`+zoom`、`+window`；连主机时本地先乐观应用；旧版 App 退回不透明存储 | |
-| P3 统一 API | 每个操作带 JSON Schema，`+api list/describe/call`；目标可按名字、序号、短 ID 指定；客户端 UI 动作经 liberttyd 转发，不再用分布式通知；命令行、Lua、插件都走它 | |
+| P2 liberttyd 成为布局的权威 | App 按 liberttyd 的布局树渲染；`+tab new/rename/close/select`、`+zoom`、`+window`；连主机时本地先乐观应用；旧版 App 退回不透明存储 | 部分完成。已实现运行中 App 的 `+tab`、`+window` 和 `+zoom`，布局仍由 App 修改 |
+| P3 统一 API | 每个操作带 JSON Schema，`+api list/describe/call`；目标可按名字、序号、短 ID 指定；客户端 UI 动作经 liberttyd 转发，不再用分布式通知；命令行、Lua、插件都走它 | 部分完成。`+api` 和 Lua 共用 24 个方法，覆盖会话定位与布局操作。插件和守护进程转发尚未接入 |
 | P4 常驻脚本 | liberttyd 里嵌 Lua（Linux 也嵌），类似 Rex 的 `init.lua`：订阅事件、注册命令 | |
 
-之后：`+cp` 下载、在主机上 `open` 到 Mac、ssh-agent 转发。
+已支持从 Mac 发起 SFTP 双向传输和远端文件只读预览。从主机主动请求 Mac 打开文件、ssh-agent 转发仍待实现。
+
+## 19. 设置结构与自动化（2026-12-24）
+
+对照本机 Rex 1.0.1 的 CLI、`api list` 与 [Rex for Mac 设置目录](https://www.superlogical.com/rex/docs/reference/mac-settings)，本轮先处理高频设置和脚本操作。比较范围为公开接口和可观察行为。
+
+| 方面 | Libertty 这次的变化 | 验证 |
+|---|---|---|
+| 设置导航 | 新增「通用」，集中语言、更新、图标、启动和命令行控制。「界面」优先显示外观、工具栏和面板。标签、面板、字体的详细选项各有一层子页，搜索结果显示路径，按回车定位控件。原配置键和快捷键沿用 | `SettingsTests`、`settings-window.txt`、`chinese.txt`、`font-styles.txt` |
+| 标签和分屏 | 用会话 ID 定位标签，可在后台新建、重命名、查看、移动、跨工作区选择和请求关闭。`+window` 和 `+tab` 共用实现。缩放支持显式开关，同一请求重复执行结果不变。指定主机时要求 ID，多处显示同一会话时拒绝执行 | `TabCLITests`、`tab-cli.txt` |
+| 命令与定位 | `+session`、`+block`、`+client`、`+config` 复用已有命令。支持名称、创建序号、ID 前后缀。多个匹配时拒绝执行。`+run --wait` 返回子进程退出码，分屏模式预先订阅结束事件 | `ResourceCLITests`、`resource-test.sh`、`split-cli.txt` |
+| 远程文件 | `+cp` 通过 SFTP 传输，`+open --host` 在 Mac 上打开只读副本。用本机 SFTP 服务验证传输，真实 SSH 主机仍需单独验证 | `CopyCLITests`、`copy-test.sh` |
+| 自动化 | `+api list/describe/call` 和 Lua 共享方法、参数校验与请求实现。关闭命令行控制时只允许只读方法。已保存布局可用 `layouts` 读取 | `AutomationAPITests`、`api-test.sh`、`api-layout.txt`、`lua-test.sh` |
+| 布局读取 | 本机查询默认只取当前客户端布局，保留跨主机回退和 `--all`。按需取会话信息，`+layout --json` 省一次查询。按窗口一次计算各工作区的前台标签 | `LayoutCLITests`、`layout-test.sh` |
+
+下一步先定义 P2 的布局版本、冲突处理和旧客户端回退，验证两台 Mac 同时改动、断线重连、App 退出后操作及守护进程接管。后续还需验证 P3 的跨客户端动作转发以及 P4 的常驻脚本生命周期和权限边界。

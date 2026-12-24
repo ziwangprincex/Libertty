@@ -26,7 +26,7 @@ struct LuaError: Error, CustomStringConvertible {
 /// nil in an object (the key is left out) and `libertty.json.null` in an array.
 enum LuaJSON {
     /// No text this long: a script's answer, a program's output, a file, an argument.
-    static let maxBytes = 16 << 20
+    static let maxBytes = AutomationAPI.maxBytes
     /// Deeper nesting than this isn't walked: a script can nest without end, a Swift stack can't.
     static let maxDepth = 64
     /// The one light userdata that stands for `null` in an array (`libertty.json.null`).
@@ -346,7 +346,6 @@ final class LuaRuntime {
 
     static let eventKinds = ["session-started", "session-ended", "command-started", "command-finished", "prompt", "title",
                              "directory", "label", "input-mode", "bell", "status", "ports", "program"]
-    static let methods = ["list", "capture", "send", "sendKey", "kill", "rename", "listPorts", "info", "clients", "wait"]
     static let maxTimers = 1024
     /// The most a script's own data may take (the allocator refuses more: "not enough memory", not a crash).
     static let maxMemory = 256 << 20
@@ -590,105 +589,16 @@ final class LuaRuntime {
 
     // MARK: liberttyd
 
-    /// `libertty.call`: the method's answer, or nil and why not.
+    /// Invalid arguments raise a Lua error. A daemon error gives nil and why.
     private func call(_ method: String, _ args: [String: Any]) throws -> ([String: Any]?, String?) {
-        guard Self.methods.contains(method) else {
-            throw LuaError("unknown method \(method): \(Self.methods.joined(separator: ", "))")
+        checkDeadline()
+        defer { checkDeadline() }
+        do {
+            let operation = try AutomationAPI.method(method)
+            return (try operation.call(args, address: address, client: "cli +do", deadline: Self.deadline), nil)
+        } catch let error as AutomationAPI.Failure {
+            return (nil, error.message)
         }
-        func id() throws -> String {
-            guard let id = args["id"] as? String, !id.isEmpty else { throw LuaError("\(method): id is a session's ID") }
-            return id
-        }
-        func text(_ key: String) throws -> String {
-            guard let s = args[key] as? String else { throw LuaError("\(method): \(key) is a string") }
-            return s
-        }
-        var request: [String: Any] = [:]
-        let kind: Wire.Kind
-        // What the request needs of liberttyd (an older one doesn't know it).
-        let feature: String?
-        switch method {
-        case "list": (kind, feature) = (.list, nil)
-        case "capture":
-            let format = args["format"] as? String ?? "plain"
-            guard ["plain", "ansi", "html"].contains(format) else { throw LuaError("capture: format is plain, ansi or html") }
-            (kind, feature) = (.capture, nil)
-            request = ["id": try id(), "scrollback": args["scrollback"] as? Bool ?? false, "format": format]
-        case "send":
-            (kind, feature) = (.send, nil)
-            request = ["id": try id(), "text": try text("text")]
-        case "sendKey":
-            guard let keys = args["keys"] as? [Any], !keys.isEmpty, keys.allSatisfy({ $0 is String }) else {
-                throw LuaError("sendKey: keys is a list of key names")
-            }
-            (kind, feature) = (.sendKey, "sendKey")
-            request = ["id": try id(), "keys": keys]
-        case "kill":
-            (kind, feature) = (.kill, nil)
-            request = ["id": try id()]
-        case "rename":
-            (kind, feature) = (.rename, "label")
-            request = ["id": try id(), "label": try text("label")]
-        case "listPorts":
-            (kind, feature) = (.listPorts, "ports")
-            if let one = args["id"] {
-                guard let s = one as? String, !s.isEmpty else { throw LuaError("listPorts: id is a session's ID") }
-                request["id"] = s
-            }
-        case "info": (kind, feature) = (.info, "admin")
-        case "clients": (kind, feature) = (.clients, "admin")
-        case "wait": return try waitForSession(args)
-        default: throw LuaError("unknown method \(method)")
-        }
-        let reply: DaemonClient.Reply
-        if let feature {
-            reply = DaemonClient.request(kind, json: request, needing: feature, address: address)
-        } else {
-            reply = DaemonClient.request(kind, json: request, address: address).map { .answered($0) } ?? .unanswered
-        }
-        switch reply {
-        case .unanswered:
-            if let source = events as? DaemonEventSource { return (nil, source.unreachable) }
-            return (nil, "liberttyd isn't running or didn't answer")
-        case .unsupported: return (nil, "this liberttyd can't \(method); restart Libertty to update it")
-        case .answered(let frame): return Self.answer(frame)
-        }
-    }
-
-    /// `wait` keeps its connection open for as long as the wait lasts, and gives up with `--for`.
-    private func waitForSession(_ args: [String: Any]) throws -> ([String: Any]?, String?) {
-        guard let id = args["id"] as? String, !id.isEmpty else { throw LuaError("wait: id is a session's ID") }
-        let until = args["until"] as? String ?? "exit"
-        guard ["exit", "prompt", "idle"].contains(until) else { throw LuaError("wait: until is exit, prompt or idle") }
-        var request: [String: Any] = ["id": id, "until": until]
-        if let ms = args["idleMs"] {
-            guard let n = (ms as? Int) ?? (ms as? Double).flatMap({ $0.isFinite && $0 < 1e15 ? Int($0) : nil }), n > 0 else {
-                throw LuaError("wait: idleMs is a number of milliseconds")
-            }
-            request["idleMs"] = n
-        }
-        guard let c = address.connect() else { return (nil, "liberttyd isn't running") }
-        c.setReceiveTimeout(5)
-        c.send(.hello, json: ["version": Wire.version, "client": "cli +do"])
-        guard let welcome = c.receive(), welcome.kind == .welcome else { return (nil, "liberttyd didn't answer") }
-        guard (welcome.json["features"] as? [String] ?? []).contains("waitUntil") else {
-            return (nil, "this liberttyd only waits for the end; restart Libertty to update it")
-        }
-        c.send(.wait, json: request)
-        if let deadline = Self.deadline { c.setReceiveTimeout(max(0.001, deadline.timeIntervalSinceNow)) } else { c.setReceiveTimeout(0) }
-        guard let frame = c.receive() else {
-            checkDeadline()
-            return (nil, "liberttyd went away")
-        }
-        return Self.answer(frame)
-    }
-
-    private static func answer(_ frame: Connection.Frame) -> ([String: Any]?, String?) {
-        guard frame.kind == .result else { return (nil, "liberttyd didn't answer") }
-        guard frame.payload.count <= LuaJSON.maxBytes else { return (nil, "the answer is over \(LuaJSON.maxBytes >> 20) MB") }
-        let json = frame.json
-        if json["ok"] as? Bool == false { return (nil, json["error"] as? String ?? "failed") }
-        return (json, nil)
     }
 
     private static func matches(_ field: Any?, _ wanted: Any) -> Bool {
@@ -1172,8 +1082,12 @@ final class LuaRuntime {
             guard let method = LuaRuntime.optionalString(L!, 1) else { return LuaRuntime.raise(L!, "call takes the name of a method") }
             var args: [String: Any] = [:]
             if lua_type(L, 2) == LUA_TTABLE {
-                do { args = try LuaJSON.value(L!, 2, budget: .init()) as? [String: Any] ?? [:] }
-                catch { return LuaRuntime.raise(L!, "\(error)") }
+                do {
+                    guard let object = try LuaJSON.value(L!, 2, budget: .init()) as? [String: Any] else {
+                        throw LuaError("call takes a table of named arguments")
+                    }
+                    args = object
+                } catch { return LuaRuntime.raise(L!, "\(error)") }
             } else if lua_type(L, 2) != LUA_TNIL && lua_type(L, 2) != LUA_TNONE {
                 return LuaRuntime.raise(L!, "call takes a table of arguments")
             }

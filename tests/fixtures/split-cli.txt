@@ -4,7 +4,7 @@ type:libertty +split nosuchid -e true; echo "EXIT=$?"
 key:enter
 wait:2.0
 expect:EXIT=3
-expect:no window shows session nosuchid
+expect:no session matching nosuchid
 # A program that's done at once still made its pane: success, with its ID.
 type:Q=$(libertty +split --no-focus -e true); echo "QUICK=$? ${#Q}"
 key:enter
@@ -68,3 +68,12 @@ key:enter
 wait:2.0
 expect:PARKED=1
 expect:it's parked
+# +run passes the exit code through --wait even for a short-lived
+# command. Its printed session ID survives and focus stays here.
+tab:new
+wait:1
+type:R=$(libertty +run --split "$LIBERTTY_SESSION" --no-focus --wait -- sh -c 'exit 23'); rc=$?; sleep 0.8; echo "RUN-EXIT=$rc ID=${#R}"
+key:enter
+wait:3
+expect:RUN-EXIT=23 ID=8
+expect-focus:1

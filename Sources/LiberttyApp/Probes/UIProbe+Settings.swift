@@ -66,7 +66,6 @@ extension UIProbe {
             if let anchor = target.object as? NSView, anchor.identifier?.rawValue == "probe-anchor" {
                 // SwiftUI's own: clicked where it is.
                 guard let window = anchor.window, let content = window.contentView else { return "\(arg.debugDescription) isn't in a window" }
-                let frame = anchor.convert(anchor.bounds, to: nil)  // (the window's, from its bottom-left)
                 if let table = sequence(first: anchor, next: \.superview).first(where: { $0 is NSTableView }) as? NSTableView {
                     // A list's row (the sidebar's): selected as a click selects it. (A list
                     // takes no click while its window isn't key, and a probe's never is.)
@@ -76,6 +75,9 @@ extension UIProbe {
                     table.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
                     NotificationCenter.default.post(name: NSTableView.selectionDidChangeNotification, object: table)
                 } else {
+                    anchor.scrollToVisible(anchor.bounds)
+                    pump(0.2)
+                    let frame = anchor.convert(anchor.bounds, to: nil)
                     click(x: frame.midX, y: content.bounds.height - frame.midY, in: window)
                 }
             } else {
@@ -83,11 +85,16 @@ extension UIProbe {
                 _ = element.accessibilityPerformPress()
             }
             pump(0.5)
+        case "back", "forward":
+            guard let window = MainActor.assumeIsolated({ SettingsWindowController.shared.openWindow }) else { return "Settings isn't open" }
+            _ = press(verb == "back" ? "cmd+[" : "cmd+]", in: window, offer: { window.performKeyEquivalent(with: $0) })
+            pump(0.5)
         case "search":
             // Typed into Search Settings, then Return: the first result.
             guard let window = MainActor.assumeIsolated({ SettingsWindowController.shared.openWindow }) else { return "Settings isn't open" }
             guard let field = searchField(in: window.contentView?.superview ?? window.contentView) else { return "no search field" }
             window.makeFirstResponder(field)
+            field.selectText(nil)
             pump(0.2)
             for character in arg { _ = press(String(character), in: window) }
             pump(0.3)

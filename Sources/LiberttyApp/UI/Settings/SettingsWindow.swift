@@ -11,7 +11,10 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     static let shared = SettingsWindowController()
 
     private init() {
-        let window = SettingsNSWindow(contentRect: NSRect(x: 0, y: 0, width: 740, height: 572),
+        // Keep the three most used groups together when the display has room.
+        let available = (NSScreen.main?.visibleFrame.height ?? 750) - 30
+        let size = NSSize(width: 810, height: min(720, max(420, available)))
+        let window = SettingsNSWindow(contentRect: NSRect(origin: .zero, size: size),
                               styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                               backing: .buffered, defer: true)
         window.title = "Settings"
@@ -26,7 +29,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         // The page's toolbar (back, forward, its name) is the window's.
         host.sceneBridgingOptions = [.toolbars]
         window.contentView = host
-        window.setContentSize(NSSize(width: 740, height: 572))
+        window.setContentSize(size)
         window.center()
     }
 
@@ -47,6 +50,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
             window.alphaValue = 0
             window.orderFrontRegardless()
             window.setFrameOrigin(NSPoint(x: -20000, y: -25000))
+            window.makeKey()
             window.alphaValue = 1
             return
         }
@@ -61,10 +65,28 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
 
 /// ⌘W closes it: File ▸ Close is a terminal's (it closes a pane), so the menu leaves it be here.
 final class SettingsNSWindow: NSWindow {
+    // The sidebar's native search field can consume Return without sending
+    // SwiftUI's search submission. Leave Return to the input method while
+    // composing, and to the normal responder chain in every other field.
+    override func sendEvent(_ event: NSEvent) {
+        if event.type == .keyDown, event.keyCode == 36 || event.keyCode == 76,
+           event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty,
+           let editor = firstResponder as? NSTextView, editor.delegate is NSSearchField,
+           !editor.hasMarkedText(), !SettingsModel.shared.query.isEmpty {
+            SettingsModel.shared.jumpToFirstResult()
+            return
+        }
+        super.sendEvent(event)
+    }
+
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        if event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
-           event.charactersIgnoringModifiers == "w" {
-            performClose(nil)
+        if event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command {
+            switch event.charactersIgnoringModifiers {
+            case "w": performClose(nil)
+            case "[": SettingsModel.shared.goBack()
+            case "]": SettingsModel.shared.goForward()
+            default: return super.performKeyEquivalent(with: event)
+            }
             return true
         }
         return super.performKeyEquivalent(with: event)
@@ -79,7 +101,7 @@ struct SettingsView: View {
     var body: some View {
         // In the theme's colors, as Rex's Settings are: the page on its canvas,
         // the list on its background.
-        let theme = model.config.resolvedTheme
+        let theme = model.config.resolvedTheme(dark: model.darkIsActive)
         let surfaces = theme.surfaces
         NavigationSplitView {
             SettingsSidebar(model: model)
@@ -95,14 +117,7 @@ struct SettingsView: View {
                 .toolbarBackground(Color(surfaces.canvas), for: .windowToolbar)
                 .toolbarBackground(.visible, for: .windowToolbar)
                 .toolbar {
-                    ToolbarItem(placement: .navigation) {
-                        Text(model.title)
-                            .font(.system(size: 15, weight: .semibold))
-                            .padding(.leading, 24)
-                            .accessibilityLabel(L10n.t("Settings page"))
-                            .accessibilityValue(model.title)
-                    }
-                    ToolbarItemGroup(placement: .primaryAction) {
+                    ToolbarItemGroup(placement: .navigation) {
                         Button(L10n.t("Back"), systemImage: "chevron.left", action: model.goBack)
                             .disabled(!model.canGoBack)
                             .help(L10n.t("Go to the previous Settings page"))
@@ -112,6 +127,12 @@ struct SettingsView: View {
                             .help(L10n.t("Go to the next Settings page"))
                             .accessibilityLabel(L10n.t("Forward"))
                     }
+                    if #available(macOS 26, *) {
+                        ToolbarItem(placement: .navigation) { heading }
+                            .sharedBackgroundVisibility(.hidden)
+                    } else {
+                        ToolbarItem(placement: .navigation) { heading }
+                    }
                 }
         }
         .searchable(text: $model.query, placement: .sidebar, prompt: Text(L10n.t("Search Settings")))
@@ -119,6 +140,27 @@ struct SettingsView: View {
         .preferredColorScheme(theme.isDark ? .dark : .light)
         .tint(model.config.accent(with: theme).map { Color($0) })
         .frame(minWidth: 740, minHeight: 420)
+    }
+
+    /// A direct way back to the parent, even when Search skipped it.
+    private var heading: some View {
+        HStack(spacing: 7) {
+            if let parent = model.location.parent {
+                Button(parent.title) { model.go(.page(parent)) }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.secondary)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(.tertiary)
+                    .accessibilityHidden(true)
+            }
+            Text(model.title)
+                .font(.system(size: 15, weight: .semibold))
+                .accessibilityLabel(L10n.t("Settings page"))
+                .accessibilityValue(model.title)
+        }
+        .lineLimit(1)
+        .fixedSize()
     }
 }
 
@@ -129,11 +171,11 @@ struct SettingsSidebar: View {
     var body: some View {
         List(selection: selection) {
             if model.query.isEmpty {
-                ForEach(0..<4) { group in
+                ForEach(SettingsPage.sidebarGroups, id: \.self) { group in
                     Section {
-                        ForEach(SettingsPage.allCases.filter { $0.group == group }) { page in
+                        ForEach(group) { page in
                             SidebarPageRow(page: page, daemon: model.daemon).tag("page:" + page.id)
-                                .probeAnchor(page.title, value: model.location.page == page ? "Selected" : "")
+                                .probeAnchor(page.title, value: model.location.sidebarPage == page ? "Selected" : "")
                         }
                     }
                 }
@@ -145,8 +187,8 @@ struct SettingsSidebar: View {
                 ForEach(results) { item in
                     VStack(alignment: .leading, spacing: 1) {
                         Text(item.title).lineLimit(1)
-                        Text(item.section.isEmpty ? item.page.title : "\(item.page.title) › \(item.section)")
-                            .font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
+                        Text(item.section.isEmpty ? item.page.path : "\(item.page.path) › \(item.section)")
+                            .font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(2)
                     }
                     .padding(.vertical, 2)
                     .tag("item:" + item.id)
@@ -158,7 +200,7 @@ struct SettingsSidebar: View {
 
     private var selection: Binding<String?> {
         Binding {
-            if model.query.isEmpty { return "page:" + model.location.page.id }
+            if model.query.isEmpty { return "page:" + model.location.sidebarPage.id }
             return model.target.map { "item:" + $0 }
         } set: { tag in
             guard let tag else { return }

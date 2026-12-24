@@ -7,13 +7,22 @@ enum SettingsLocation: Hashable {
     case page(SettingsPage)
     case programState(ProgramStatusStore.State)
 
-    /// The sidebar's row for it.
+    /// The page whose controls are visible.
     var page: SettingsPage {
         switch self {
         case .page(let page): page
         case .programState: .notifications
         }
     }
+
+    var parent: SettingsPage? {
+        switch self {
+        case .page(let page): page.parent
+        case .programState: .notifications
+        }
+    }
+
+    var sidebarPage: SettingsPage { parent ?? page }
 
     var title: String {
         switch self {
@@ -231,6 +240,7 @@ final class SettingsModel: ObservableObject {
     }
 
     private func updateHistory() {
+        target = nil
         canGoBack = !backStack.isEmpty
         canGoForward = !forwardStack.isEmpty
         stopRecording()
@@ -242,6 +252,11 @@ final class SettingsModel: ObservableObject {
 
     /// To the control a search found: its page, scrolled to it, lit.
     func jump(to item: SettingsItem) {
+        if case .link(let page) = item.kind {
+            go(.page(page))
+            return
+        }
+        if item.page == .shortcuts { shortcutFilter = "" }
         go(.page(item.page))
         target = item.id
         let id = item.id

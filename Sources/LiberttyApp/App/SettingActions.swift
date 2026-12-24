@@ -20,11 +20,12 @@ struct SettingShape {
 
     init(_ key: String) {
         self.key = key
-        switch SettingsRegistry.items.first(where: { $0.key == key })?.kind {
-        case .toggle(let on, let off): onOff = (on, off)
-        case .segmented(let options), .popup(let options), .tiles(let options): choices = options.map(\.value)
+        let item = SettingsRegistry.items.first { $0.key == key }
+        if let toggle = item?.toggle { onOff = (toggle.on, toggle.off) }
+        choices = item?.options.map(\.value) ?? []
+        switch item?.kind {
         case .slider(let range, let step, _), .stepper(let range, let step, _): (self.range, self.step) = (range, step)
-        case .text, .custom, nil: break
+        default: break
         }
         // The shader picker edits enablement and style together; the style still cycles on its own.
         if key == "cursor-trail-style" { choices = TerminalRenderer.TrailStyle.allCases.map(\.rawValue) }

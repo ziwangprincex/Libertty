@@ -26,6 +26,9 @@ PRIVATE=$(mktemp -d)
 export LIBERTTY_DAEMON_SOCKET=$PRIVATE/liberttyd.sock LIBERTTY_DAEMON_LOG=$PRIVATE/liberttyd.log
 # What blocks make (drawings, profiles, plugin storage) goes here too.
 export LIBERTTY_DATA_DIR=$PRIVATE
+# Interactive shells must not load a developer's prompt, plugins or login commands.
+export ZDOTDIR=$PRIVATE/empty-zdotdir
+mkdir -p "$ZDOTDIR"
 failures=0
 
 # The first run of a freshly built binary waits for the system to check it
@@ -63,7 +66,7 @@ judge() {  # judge NAME PATTERN COMMAND...
     (( tries >= RETRIES )) && break
     (( tries++ ))
     cp $OUT/$name.log $OUT/$name.first.log
-    rm -rf $PRIVATE/jobs/$name/config $PRIVATE/jobs/$name/d.sock*
+    rm -rf $PRIVATE/jobs/$name/config $PRIVATE/jobs/$name/d.sock*(N)
   done
   (( tries > 0 )) && [[ $(cat $PRIVATE/jobs/$name/result) == ok* ]] && echo "ok    $name (passed on retry $tries)" > $PRIVATE/jobs/$name/result
   cat $PRIVATE/jobs/$name/result
@@ -110,7 +113,7 @@ run() {  # run NAME PATTERN COMMAND...
   local ui=0
   [[ " $* " == *" --ui-probe "* ]] && ui=1
   while true; do
-    UI_PIDS=(${UI_PIDS:#}) ; local alive=() p
+    UI_PIDS=(${UI_PIDS:#}) ; local alive=() p=
     for p in $UI_PIDS; do kill -0 $p 2> /dev/null && alive+=($p); done
     UI_PIDS=($alive)
     (( ${#${(f)"$(jobs -r)"}} < JOBS )) && (( ! ui || ${#UI_PIDS} < UI_JOBS )) && break
@@ -378,6 +381,9 @@ expect move-into-tab 'ui-probe: all passed' env XDG_CONFIG_HOME=$PRIVATE/empty-c
 # +split and +move-pane: panes arranged by session ID from a pane's shell.
 expect split-cli 'ui-probe: all passed' env XDG_CONFIG_HOME=$PRIVATE/empty-config \
   $LIBERTTY --ui-probe "$(cat $ROOT/tests/fixtures/split-cli.txt)" $OUT --persist
+# Target a tab or zoom a pane by session ID.
+expect tab-cli 'ui-probe: all passed' env XDG_CONFIG_HOME=$PRIVATE/empty-config \
+  $LIBERTTY --ui-probe "$(cat $ROOT/tests/fixtures/tab-cli.txt)" $OUT --persist
 # libertty +swap-pane, +resize-pane, +move-pane --beside.
 expect arrange-cli 'ui-probe: all passed' env XDG_CONFIG_HOME=$PRIVATE/empty-config \
   $LIBERTTY --ui-probe "$(cat $ROOT/tests/fixtures/arrange-cli.txt)" $OUT --persist
@@ -456,9 +462,8 @@ expect lenses 'ui-probe: all passed' env XDG_CONFIG_HOME=$PRIVATE/empty-config \
 # Autocomplete at the prompt: ghost text from history, the keys that take it,
 # what's never remembered, the completion list. zsh with an empty ZDOTDIR:
 # the integration, none of the user's plugins.
-mkdir -p $PRIVATE/empty-zdotdir
 expect autocomplete 'ui-probe: all passed' env XDG_CONFIG_HOME=$PRIVATE/empty-config \
-  LIBERTTY_SHELL=/bin/zsh ZDOTDIR=$PRIVATE/empty-zdotdir \
+  LIBERTTY_SHELL=/bin/zsh \
   $LIBERTTY --ui-probe "$(cat $ROOT/tests/fixtures/autocomplete.txt)" $OUT
 # focus-follows-mouse: on, the pane under the pointer gets the keyboard; off (the default), it doesn't.
 mkdir -p $PRIVATE/ffm-config/libertty
@@ -723,7 +728,7 @@ print hi > $PRIVATE/quick-look/notes.txt
 print png > $PRIVATE/quick-look/shot.png
 print 'see shot.png, notes.txt:3 and https://example.com/a\nagain shot.png, ./sub and missing.txt' > $PRIVATE/quick-look/list
 # (zsh with nothing of its own: a login shell's banner, as bash's on a CI runner, names a page and a file too.)
-expect quick-look 'ui-probe: all passed' env XDG_CONFIG_HOME=$PRIVATE/empty-config LIBERTTY_SHELL=/bin/zsh ZDOTDIR=$PRIVATE/empty-zdotdir \
+expect quick-look 'ui-probe: all passed' env XDG_CONFIG_HOME=$PRIVATE/empty-config LIBERTTY_SHELL=/bin/zsh \
   $LIBERTTY --ui-probe "$(sed "s|@DIR@|$PRIVATE/quick-look|g" $ROOT/tests/fixtures/quick-look.txt)" $OUT
 # Sidebar rows' second line and the header's branch.
 SR=$PRIVATE/sidebar-rows
@@ -921,9 +926,9 @@ expect hints 'ui-probe: all passed' env XDG_CONFIG_HOME=$PRIVATE/empty-config \
 # (zsh's bracketed paste), so each shell is asked about its own.
 # zsh turns bracketed paste on at each prompt and keeps the kitty keyboard
 # protocol off; macOS's bash 3.2 has neither.
-expect killed-program 'ui-probe: all passed' env XDG_CONFIG_HOME=$PRIVATE/empty-config LIBERTTY_SHELL=/bin/zsh ZDOTDIR=$PRIVATE/empty-zdotdir \
+expect killed-program 'ui-probe: all passed' env XDG_CONFIG_HOME=$PRIVATE/empty-config LIBERTTY_SHELL=/bin/zsh \
   $LIBERTTY --ui-probe "$(sed 's|@SHELL@|,paste=on,kitty=0|' $ROOT/tests/fixtures/killed-program.txt)" $OUT
-expect killed-program-bash 'ui-probe: all passed' env XDG_CONFIG_HOME=$PRIVATE/empty-config LIBERTTY_SHELL=/bin/bash \
+expect killed-program-bash 'ui-probe: all passed' env HOME=$PRIVATE/empty-zdotdir XDG_CONFIG_HOME=$PRIVATE/empty-config LIBERTTY_SHELL=/bin/bash \
   $LIBERTTY --ui-probe "$(sed 's|@SHELL@|,paste=off,kitty=0|' $ROOT/tests/fixtures/killed-program.txt)" $OUT
 # fish 4 turns on bracketed paste and the kitty keyboard protocol itself, so
 # the restore must leave it those (its flags are its own: not asked about).
@@ -937,7 +942,7 @@ else
 fi
 # cursor-click-to-move: a click in the command being typed moves the shell's cursor there (wide characters too).
 # (zsh: macOS's bash 3.2 echoes 中文 as octal escapes unless its inputrc says otherwise.)
-expect click-to-move 'ui-probe: all passed' env XDG_CONFIG_HOME=$PRIVATE/empty-config LIBERTTY_SHELL=/bin/zsh ZDOTDIR=$PRIVATE/empty-zdotdir \
+expect click-to-move 'ui-probe: all passed' env XDG_CONFIG_HOME=$PRIVATE/empty-config LIBERTTY_SHELL=/bin/zsh \
   $LIBERTTY --ui-probe "$(cat $ROOT/tests/fixtures/click-to-move.txt)" $OUT
 # The tags over a pane (a link's address, a headerless split's name) read on their ground, light or dark.
 mkdir -p $PRIVATE/tags-config/libertty
@@ -968,6 +973,11 @@ expect forward 'forward: all passed' zsh $ROOT/tests/forward-test.sh $LIBERTTY
 expect terminfo 'terminfo: all passed' zsh $ROOT/tests/terminfo-test.sh $LIBERTTY
 # libertty +do: Lua scripts, their calls, events and programs.
 expect lua 'lua: all passed' zsh $ROOT/tests/lua-test.sh $LIBERTTY
+expect api 'api: all passed' zsh $ROOT/tests/api-test.sh $LIBERTTY
+expect api-layout 'ui-probe: all passed' env XDG_CONFIG_HOME=$PRIVATE/empty-config \
+  $LIBERTTY --ui-probe "$(cat $ROOT/tests/fixtures/api-layout.txt)" $OUT --persist
+expect copy 'copy: all passed' zsh $ROOT/tests/copy-test.sh $LIBERTTY
+expect resources 'resources: all passed' zsh $ROOT/tests/resource-test.sh $LIBERTTY
 expect send-key 'send-key: all passed' zsh $ROOT/tests/send-key-test.sh $LIBERTTY
 expect import-ghostty 'import-ghostty: all passed' zsh $ROOT/tests/import-ghostty-test.sh $LIBERTTY
 

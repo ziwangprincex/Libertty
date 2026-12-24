@@ -1,13 +1,16 @@
 import AppKit
 import LiberttyCore
 
-/// What `libertty +split` and `+move-pane` ask of the running Libertty, by
+/// What the tab and pane commands ask of the running Libertty, by
 /// the session ID of the pane to act on: whichever window shows it does it.
 /// Shared by the app and `--ui-probe` (which has no app delegate).
 enum PaneRequests {
     /// Handled (it was one of these); false leaves `info` to the caller.
     static func handle(_ info: [String: String], in controllers: [TerminalWindowController]) -> Bool {
         switch info["kind"] {
+        case "tab", "inspect-tab", "zoom", "focus":
+            RemoteControl.answer(info, tabRequest(info, in: controllers))
+            return true
         case "split":
             split(info, in: controllers)
             return true
@@ -32,6 +35,126 @@ enum PaneRequests {
         default:
             return false
         }
+    }
+
+    /// An ID is local to its host, and a session may be mirrored. Never
+    /// rename, select or zoom the wrong tab just because it was listed first.
+    private static func tabRequest(_ info: [String: String], in controllers: [TerminalWindowController]) -> [String: String] {
+        let missing = ["result": "no-pane"]
+        guard let id = info["id"], !id.isEmpty else { return missing }
+        let matches = panes(showing: id, in: controllers, host: info["host"] ?? "", sessionOnly: info["kind"] != "focus")
+        guard matches.count <= 1 else { return ["result": "ambiguous", "message": "more than one pane shows session \(id)"] }
+        guard let (controller, pane) = matches.first, let tab = controller.owningTab(of: pane) else { return missing }
+
+        // This request kind is allowed with remote-control off. Never
+        // dispatch its "op" as a tab action, even for a hand-made request.
+        if info["kind"] == "inspect-tab" {
+            guard let window = controllers.firstIndex(where: { $0 === controller }),
+                  let text = inspect(tab, in: controller, window: window + 1, json: info["json"] == "1") else { return missing }
+            return ["result": "ok", "text": text]
+        }
+
+        func reveal(_ tab: TerminalTab, pane: TerminalView? = nil) -> Bool {
+            if controller.isQuick { QuickTerminal.shared.show() }
+            guard controller.reveal(pane, in: tab) else { return false }
+            Probe.activateApp()
+            return true
+        }
+
+        let ok = ["result": "ok"]
+        if info["kind"] == "focus" {
+            guard reveal(tab, pane: pane), tab.focusedLeaf === pane else { return missing }
+            return ["result": "focused"]
+        }
+        if info["kind"] == "zoom" {
+            guard let split = tab.container, split.contains(pane) else {
+                return ["result": "refused", "message": "the pane is parked or floating"]
+            }
+            let zoom: Bool
+            switch info["mode"] {
+            case "on": zoom = true
+            case "off": zoom = false
+            case nil: zoom = split.zoomed !== pane
+            default: return ["result": "refused", "message": "zoom takes --on or --off"]
+            }
+            // Repeating an explicit request is a no-op, even if a different
+            // pane now has the keyboard or has since been zoomed.
+            if (split.zoomed === pane) == zoom { return ok }
+            guard split.views.count > 1 else { return ["result": "refused", "message": "it's the only pane in its tab"] }
+            guard reveal(tab, pane: pane), split.contains(pane), controller.focusedLeaf === pane else { return missing }
+            if (split.zoomed === pane) != zoom { controller.toggleZoom() }
+            return ok
+        }
+
+        switch info["op"] {
+        case "new":
+            guard !controller.isQuick else { return ["result": "refused", "message": "the Quick Terminal has no tab bar"] }
+            do {
+                guard let new = try controller.insertTab(after: tab, inheriting: pane, title: info["title"] ?? "",
+                                                         command: info["command"]) else { return missing }
+                if info["focus"] != "0" { _ = reveal(new) }
+                return ["result": "made", "session": new.focusedPane?.session.persistentID ?? ""]
+            } catch {
+                return ["result": "error", "message": error.localizedDescription]
+            }
+        case "rename":
+            guard let title = info["title"] else { return ["result": "refused", "message": "missing tab title"] }
+            controller.rename(tab, to: title)
+            return ok
+        case "select":
+            // Select the tab as the user left it. Only +focus changes the
+            // focused pane or brings a parked pane back into the split.
+            return reveal(tab) ? ok : missing
+        case "move":
+            guard let position = info["to"].flatMap(Int.init), controller.moveTab(tab, toPosition: position) else {
+                return ["result": "refused", "message": "give a tab position from 1 to the number of tabs in its workspace"]
+            }
+            return ok
+        case "close":
+            guard !controller.isQuick else { return ["result": "refused", "message": "the Quick Terminal has no tab bar"] }
+            guard let index = controller.tabs.firstIndex(where: { $0 === tab }) else {
+                return ["result": "refused", "message": "select the tab's workspace before closing it"]
+            }
+            guard let window = controller.window else { return missing }
+            guard window.attachedSheet == nil else {
+                return ["result": "busy", "message": "the window is waiting for a response"]
+            }
+            // The same request as Close Tab in the app. It can still be
+            // cancelled in a sheet, and Undo works as for a manual close.
+            controller.closeTab(at: index)
+            if window.attachedSheet != nil { return ["result": "ok", "text": "waiting for confirmation in Libertty"] }
+            return ok
+        default:
+            return ["result": "refused", "message": "unknown tab action"]
+        }
+    }
+
+    /// One live row in the same format as +tabs, including a session in a
+    /// parked pane. Inspecting a hidden tab mustn't switch workspaces.
+    private static func inspect(_ tab: TerminalTab, in controller: TerminalWindowController,
+                                window: Int, json: Bool) -> String? {
+        let groups = controller.workspaceTabs
+        for (workspace, group) in groups.enumerated() {
+            guard let index = group.firstIndex(where: { $0 === tab }) else { continue }
+            let number = groups.prefix(workspace).reduce(0) { $0 + $1.count } + index + 1
+            let row = LayoutCLI.TabRow(
+                window: window, tab: number, workspace: controller.workspaceNames[workspace], title: controller.title(of: tab),
+                selected: tab === controller.selectedTab,
+                front: workspace != controller.activeWorkspace && tab === controller.workspaceFrontTabs[workspace],
+                panes: tab.container?.views.count ?? 0, sessions: tab.everyPane.compactMap(\.session.persistentID),
+                focused: (tab.focusedLeaf as? TerminalView)?.session.persistentID,
+                zoomed: tab.container?.zoomed != nil, parked: tab.parked.count, muted: tab.muted, unread: tab.unread,
+                branch: tab.worktree?.branch, host: controller.host?.destination, position: index + 1)
+            if !json {
+                let sessions = row.sessions.map { $0 == row.focused ? $0 + "*" : $0 }
+                return [LayoutCLI.table([row]), "Position \(index + 1) of \(group.count) in \(row.workspace)",
+                        "Sessions  " + sessions.joined(separator: "  ")].joined(separator: "\n")
+            }
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+            return (try? encoder.encode(row)).map { String(decoding: $0, as: UTF8.self) }
+        }
+        return nil
     }
 
     /// `{agent, id}` (`+resume`): the pane running the conversation, or a new
@@ -75,9 +198,7 @@ enum PaneRequests {
     /// pane's session ID ("" for one outside liberttyd), `no-pane`, `refused`
     /// (it's parked) or `error`, with why.
     private static func split(_ info: [String: String], in controllers: [TerminalWindowController]) {
-        guard let beside = info["beside"], let (controller, pane) = find(beside, in: controllers) else {
-            return RemoteControl.answer(info, ["result": "no-pane"])
-        }
+        guard let (controller, pane) = find(info["beside"], in: controllers, answering: info) else { return }
         if controller.isOutOfSplit(pane) {
             return RemoteControl.answer(info, ["result": "refused", "message": "it's parked (unpark it first)"])
         }
@@ -130,15 +251,13 @@ enum PaneRequests {
         default:
             return RemoteControl.answer(info, ["result": "refused", "message": "where to: new-tab, new-window or tab:N"])
         }
-        guard let id = info["id"], let (controller, pane) = find(id, in: controllers) else {
-            return RemoteControl.answer(info, ["result": "no-pane"])
-        }
+        guard let (controller, pane) = find(info["id"], in: controllers, answering: info) else { return }
         if let why = controller.whyNotMove(pane, to: target) {
             return RemoteControl.answer(info, ["result": "refused", "message": why])
         }
         // Brought forward and focused first: the moves act on the focused pane.
         // Asked again then: bringing it forward may have changed its split.
-        guard controller.reveal(paneID: id), controller.focusedTerminal === pane, controller.canMoveFocusedPane(to: target) else {
+        guard controller.reveal(paneID: pane.paneID), controller.focusedTerminal === pane, controller.canMoveFocusedPane(to: target) else {
             return RemoteControl.answer(info, ["result": "refused", "message": "its split changed meanwhile"])
         }
         ActionDispatcher.perform(action, in: pane, controller: controller)
@@ -151,15 +270,11 @@ enum PaneRequests {
     /// beside:OTHER, side}`. Answers swapped, resized or moved; `no-pane`
     /// (with which: `missing`); `refused` with why.
     private static func arrange(_ info: [String: String], in controllers: [TerminalWindowController]) {
-        guard let id = info["id"], let (controller, pane) = find(id, in: controllers) else {
-            return RemoteControl.answer(info, ["result": "no-pane", "missing": info["id"] ?? ""])
-        }
+        guard let (controller, pane) = find(info["id"], in: controllers, answering: info) else { return }
         let other: TerminalView?
         if info["kind"] == "swap-pane" || info["to"]?.hasPrefix("beside:") == true {
             let otherID = info["with"] ?? String((info["to"] ?? "").dropFirst("beside:".count))
-            guard let found = controller.pane(showing: otherID) else {
-                return RemoteControl.answer(info, ["result": "no-pane", "missing": otherID])
-            }
+            guard let (_, found) = find(otherID, in: [controller], answering: info) else { return }
             other = found
         } else {
             other = nil
@@ -188,10 +303,35 @@ enum PaneRequests {
         }
     }
 
-    /// The window showing session `id`, and its pane there.
-    private static func find(_ id: String, in controllers: [TerminalWindowController]) -> (TerminalWindowController, TerminalView)? {
-        for controller in controllers { if let pane = controller.pane(showing: id) { return (controller, pane) } }
-        return nil
+    /// An explicit empty host is this Mac. Only older split and arrange
+    /// clients omitted the host and took the first match across all windows.
+    private static func panes(showing id: String, in controllers: [TerminalWindowController], host: String?,
+                              sessionOnly: Bool = false) -> [(TerminalWindowController, TerminalView)] {
+        guard !id.isEmpty else { return [] }
+        var matches: [(TerminalWindowController, TerminalView)] = []
+        for controller in controllers {
+            if let host, (controller.host?.destination ?? "") != host { continue }
+            for pane in controller.allPanes where pane.session.persistentID == id || (!sessionOnly && pane.paneID == id) {
+                matches.append((controller, pane))
+                if host == nil || matches.count == 2 { return matches }
+            }
+        }
+        return matches
+    }
+
+    /// Answer the request directly when the lookup failed.
+    private static func find(_ id: String?, in controllers: [TerminalWindowController],
+                             answering info: [String: String]) -> (TerminalWindowController, TerminalView)? {
+        let matches = panes(showing: id ?? "", in: controllers, host: info["host"])
+        guard let match = matches.first else {
+            RemoteControl.answer(info, ["result": "no-pane", "missing": id ?? ""])
+            return nil
+        }
+        guard matches.count == 1 else {
+            RemoteControl.answer(info, ["result": "refused", "message": "more than one pane shows session \(id ?? "")"])
+            return nil
+        }
+        return match
     }
 }
 

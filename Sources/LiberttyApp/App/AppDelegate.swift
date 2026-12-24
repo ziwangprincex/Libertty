@@ -1083,10 +1083,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         // The Quick Terminal's pane can be split too (it's no window of the list).
         if PaneRequests.handle(info, in: controllers + [QuickTerminal.shared.windowController].compactMap { $0 }) { return }
         if ForwardRequests.handle(info, in: controllers) { return }
-        if info["kind"] == "focus", let id = info["id"] {
-            RemoteControl.answer(info, ["result": reveal(paneID: id) ? "focused" : "no-pane"])
-            return
-        }
         if info["kind"] == "attach", let id = info["id"] {
             // `libertty +attach ID`: one of this Mac's liberttyd sessions in
             // a tab (or window) here — a window of this Mac's (the front

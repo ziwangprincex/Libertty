@@ -11,6 +11,10 @@ wait:0.3
 key:cmd+,
 wait:0.8
 expect-settings:page=界面
+shot:zh-interface.png
+settings:press:自定义标签
+expect-settings:page=自定义标签
+expect-settings:界面=Selected
 settings:mark
 settings:press:紧凑
 expect-config-change:sidebar-rows = compact
