@@ -332,7 +332,7 @@ Rex 在 11 月 16 日一天发了 1990–2003 八个版本，更新说明是空�
 | P1 liberttyd 读懂并提供布局 | 新请求 `layouts`（feature `layouts`）：交回每台 Mac 的布局 JSON，最新的在前。布局同时写进 socket 旁边的 `.layouts` 文件（0600，原子替换）：guardian 拉起的 liberttyd（`--recover`）能找回窗口；takeover 照旧随会话一起交接；`+daemon stop`、SIGTERM、空闲退出时删掉；重新启动的 liberttyd 丢弃旧文件。`libertty +tabs` / `+layout`（`--all`、`--json`、`--host`）：先请正在运行的 App 立刻存一次（`save-layout`，remote-control = false 时也允许），所以刚 `+split` 完就能看到 | ✅ `layout-test.sh`（takeover、崩溃恢复、停止、重启都覆盖）、`LayoutCLITests` |
 | P2 liberttyd 管理终端布局 | 远程工作区同步终端标签的新建、关闭、移动、改名、选择和分屏树。`+tab`、`+window`、`+zoom` 共用窗口操作。退出 App 后，本机已保存的标签可改名、移动、选择和缩放 | ✅ 0.7.22。新建和关闭走窗口的正常流程。文档混排和停放窗格保留在本机。旧客户端沿用原有布局存取协议 |
 | P3 统一 API | `+api list/describe/call`、Lua 和 JavaScript 插件使用同一份方法表和 JSON Schema。`targetResolve` 支持名称、序号和短 ID。窗口命令由本机 liberttyd 转发 | ✅ 0.7.22共 27 个方法。旧守护进程或无订阅者时兼容分布式通知。浏览器输出、编辑器关闭和交互式提问保留各自的回执协议 |
-| P4 常驻脚本 | macOS 和 Linux 的 liberttyd 加载 `init.lua`，接受事件订阅和命令注册。`+script list`、`reload`、`run` 支持 `--host` | ✅ 0.7.22。macOS 实测，Linux x86_64 和 arm64 交叉编译通过，待 Linux 运行验证 |
+| P4 常驻脚本 | macOS 和 Linux 的 liberttyd 加载 `init.lua`，接受事件订阅和命令注册。`+script list`、`reload`、`run` 支持 `--host` | ✅ 0.7.22。macOS 已验证 Lua 事件与命令，Linux x86_64 和 arm64 已通过 CI 启动和套接字监听测试 |
 
 已支持从 Mac 发起 SFTP 双向传输和远端文件只读预览。从主机主动请求 Mac 打开文件、ssh-agent 转发仍待实现。
 
