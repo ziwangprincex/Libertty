@@ -16,7 +16,11 @@ fetch() {
     test -n "$url" && test -n "$expected" || { echo "Missing $name in $manifest" >&2; exit 1; }
     echo "Fetching $name"
     curl -fsSL --retry 3 --connect-timeout 15 --max-time 90 -o "$tmp/$name.tar.gz" "$url"
-    actual=$(zig fetch "$tmp/$name.tar.gz")
+    # Zig 0.17's local archive cache can retain a second top-level folder.
+    # Fetch the package root so the next build sees the same tree we verify.
+    mkdir "$tmp/$name"
+    tar -xzf "$tmp/$name.tar.gz" --strip-components 1 -C "$tmp/$name"
+    actual=$(zig fetch "$tmp/$name")
     test "$actual" = "$expected" || { echo "Unexpected Zig hash for $name" >&2; exit 1; }
 }
 
