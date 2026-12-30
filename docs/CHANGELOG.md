@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.7.22
+
+> Share terminal layouts across Macs, edit saved tabs after quitting, and run Lua commands in liberttyd.
+
+- Open the same SSH workspace on two Macs to share terminal tab order, titles, new and closed tabs, split positions and sizes, focus and zoom. Reconnecting picks up the host’s latest layout. Update both Macs and the host daemon. Each Mac keeps its own window position, sidebar and font size. Mixed document splits and parked panes pause structural updates.
+- After quitting the app, use `+tab rename`, `+tab move`, `+tab select` or `+zoom` on a saved local session. Reopen Libertty to see the changes. Creating or closing tabs still uses a running window for confirmation and Undo.
+- JavaScript plugins can now use `libertty.call`. Plugins, Lua and `+api` share 27 methods and their argument checks. The local daemon routes window commands to the app.
+- On macOS and Linux, register event handlers and commands in `~/.config/libertty/init.lua`. Use `+script list`, `+script reload` and `+script run NAME [TEXT]` locally or with `--host HOST`. A failed reload keeps the previous script running.
+- Long explanations wrap below setting names. The Inspector groups the working directory, Git changes, ports and processes, with spacing between visible groups.
+
 ## 0.7.21
 
 > Find settings faster, arrange tabs and panes from the command line, and run a task with its exit status.

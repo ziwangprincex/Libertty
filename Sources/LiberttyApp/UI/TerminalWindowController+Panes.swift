@@ -237,6 +237,7 @@ extension TerminalWindowController {
         } else {
             pane.session.terminate()
         }
+        if !parking { sharedViewLink?.didClose([pane]) }
         container.remove(pane) { [weak self] in
             guard let self else { return }
             guard hadFocus else {

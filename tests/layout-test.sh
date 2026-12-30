@@ -60,6 +60,24 @@ assert len(entries) == 1 and entries[0]['mine'] and entries[0]['local'], entries
 assert entries[0]['windows'][0]['tabs'][0]['panes']['children'][1]['session'] == '$B'
 " && ok "+layout --json: the layout as the app saved it" || bad "+layout --json: $($L +layout --json)"
 
+python3 -I $FIXTURES/store-layout.py $SOCK layout-test-mac local $T/mine.json --check-edits \
+  && ok "concurrent revisions, reconnect and legacy stores" || bad "layout edit protocol"
+python3 -I $FIXTURES/store-layout.py $SOCK layout-test-mac local $T/mine.json --check-views > $T/view.json \
+  && ok "workspace peers agree after stale writes and reconnects" || bad "workspace view protocol"
+viewRecovered() { python3 -I $FIXTURES/store-layout.py $SOCK layout-test-mac local $T/mine.json --check-recovered-view $T/view.json; }
+$L +tab rename $A Detached && $L +zoom $B --on && $L +tabs --json | python3 -I -c "
+import json, sys
+row = json.load(sys.stdin)[0]
+assert row['title'] == 'Detached' and row['zoomed'] and row['focused'] == '$B', row
+" && ok "rename and zoom without a window" || bad "detached CLI edit"
+revision() { $L +layout --json | python3 -I -c "import json,sys; print(json.load(sys.stdin)[0]['revision'])"; }
+$L +api call tabSelect "{\"id\":\"$A\"}" | grep -q '"ok"' && ok "API can select a detached tab" || bad "detached API"
+mkdir -p $T/blocked/libertty
+print 'remote-control = false' > $T/blocked/libertty/config
+XDG_CONFIG_HOME=$T/blocked $L +tab rename $A Forbidden > /dev/null 2>&1
+[[ $? == 1 ]] && ok "remote-control off rejects a detached edit" || bad "remote-control allowed a detached edit"
+edited=$(revision)
+
 # Another Mac's: shown with --all only; one this version can't read says so.
 print -n 'not a layout' > $T/bad
 store other-mac host $T/bad > /dev/null
@@ -72,11 +90,13 @@ grep -q "^Mac other-ma: windows showing these sessions" $T/all && grep -q "can't
 
 old=$(pid)
 $L +daemon restart > /dev/null
-replaced $old && $L +tabs | grep -q "Docs" && ok "a takeover keeps them" || bad "after +daemon restart: $($L +tabs)"
+replaced $old && [[ $(revision) == $edited ]] && $L +tabs | grep -q "Detached" && ok "a takeover keeps them" || bad "after +daemon restart: $($L +tabs)"
+viewRecovered && ok "workspace focus and revision after takeover" || bad "workspace view handoff"
 old=$(pid)
 kill -SEGV $old
-replaced $old && $L +tabs | grep -q "Docs" && $L +tabs --all | grep -q other-ma \
+replaced $old && [[ $(revision) == $edited ]] && $L +tabs | grep -q "Detached" && $L +tabs --all | grep -q other-ma \
   && ok "after a crash, back from the file" || bad "after a crash: $($L +tabs --all)"
+viewRecovered && ok "workspace focus and revision after a crash" || bad "workspace view recovery"
 
 store layout-test-mac local /dev/null | grep -q '"ok":true'
 $L +tabs | grep -q "no windows" && ok "an empty layout: none any more" || bad "after an empty store: $($L +tabs)"

@@ -45,6 +45,7 @@ final class TerminalTab {
 
     /// Which workspace a saved tab belongs to, and whether it was its
     /// workspace's front tab (read once, when the window is built from a saved layout).
+    var restoredWorkspaceID: UUID?
     var restoredWorkspace: String?
     var restoredSelected = false
 
@@ -138,13 +139,14 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate, Term
     /// when it is switched away from.
     struct Workspace {
         /// Who it is, whatever its place in the list (which changes).
-        let id = UUID()
+        var id = UUID()
         var name: String
         var tabs: [TerminalTab]
         var selected: TerminalTab
         var terminal: TerminalTab
     }
     var workspaces: [Workspace] = []
+    var sharedViewLink: WorkspaceViewLink?
     var activeWorkspace = 0
     /// Each workspace's front tab (for saving a layout).
     var workspaceFrontTabs: [TerminalTab] { workspaces.map(\.selected) }
@@ -248,7 +250,7 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate, Term
                 groups[g].tabs.append(tab)
                 if tab.restoredSelected { groups[g].selected = tab }
             } else {
-                groups.append(Workspace(name: name, tabs: [tab], selected: tab, terminal: tab))
+                groups.append(Workspace(id: tab.restoredWorkspaceID ?? UUID(), name: name, tabs: [tab], selected: tab, terminal: tab))
             }
         }
         // Each needs a terminal tab (documents alone don't make a workspace).

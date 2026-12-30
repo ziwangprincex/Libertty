@@ -43,6 +43,7 @@ enum RemoteControlPolicy {
         }
         if command == "+agent-setup" { return args.contains("--dry-run") ? nil : message }
         if command == "+api" { return APICLI.drives(args) ? message : nil }
+        if command == "+script" { return args == ["list"] ? nil : message }
         if command == "+daemon" {
             let sub = args.first { !$0.hasPrefix("-") }
             return sub == "stop" || sub == "restart" ? message : nil

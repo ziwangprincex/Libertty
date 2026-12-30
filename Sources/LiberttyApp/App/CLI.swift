@@ -112,6 +112,7 @@ enum CLI {
         case "+wait": status = waitSession(rest)
         case "+events": status = events(rest)
         case "+api": status = APICLI.run(rest)
+        case "+script": status = try script(rest)
         case "+do": status = LuaCLI.run(rest)
         case "+prompt": status = prompt(rest)
         case "+queue": status = QueueCLI.run(rest)
@@ -187,6 +188,23 @@ enum CLI {
     }
 
     static var store: ConfigStore { ConfigStore.shared }
+
+    private static func script(_ args: [String]) throws -> Int32 {
+        let name: String
+        var input: [String: String] = [:]
+        switch (args.first, args.count) {
+        case ("list", 1): name = "scriptList"
+        case ("reload", 1): name = "scriptReload"
+        case ("run", 2...3):
+            name = "scriptRun"
+            input["name"] = args[1]
+            if args.count == 3 { input["text"] = args[2] }
+        default: throw AutomationAPI.Usage("usage: libertty +script list | reload | run NAME [TEXT] [--host HOST]")
+        }
+        let reply = try AutomationAPI.method(name).call(input, address: daemon, client: "cli +script")
+        if let text = reply["text"] as? String, !text.isEmpty { print(text) }
+        return ExitCode.ok
+    }
 
     // MARK: Help
 
@@ -349,6 +367,8 @@ enum CLI {
           libertty +daemon logs [-f] [--lines N]
                                          its log's last N lines (50); -f: and what follows, until ^C
           libertty +clients [--json]        who is connected to liberttyd: windows, +events, +wait, Macs over ssh
+          libertty +script list | reload | run NAME [TEXT]
+                                         commands in the daemon's ~/.config/libertty/init.lua
           libertty +do SCRIPT.lua [KEY=VALUE...] [--args JSON|@FILE|-] [--json] [--for DURATION]
                                          run a Lua 5.4 script (or -e CODE, or - for stdin); KEY=VALUE are
                                          libertty.args (n=2, on=true, name=x). In it: libertty.call("list",
@@ -406,13 +426,13 @@ enum CLI {
                                          Libertty keeps TERM=xterm-ghostty there (ssh-terminfo = true: by itself)
           --host HOST                    with +list-sessions, +new-session, +capture, +send, +send-key,
                                          +kill-session, +wait, +events, +ports, +tabs, +layout, +split, +move-pane, +forward,
-                                         +tab, +zoom, +api, +do, +rename-session, +prompt, +daemon, +clients, +run,
+                                         +tab, +zoom, +api, +do, +script, +rename-session, +prompt, +daemon, +clients, +run,
                                          +swap-pane, +resize-pane, +focus, +target, +inspect, +whoami, +open or +cp
                                          (before -e: what follows it is the command's own)
 
         With remote-control = false (Settings ▸ General), commands may read but not drive Libertty:
         +tab changes, +zoom, +split, +send, +focus, +action, +new-window, +new-session, +kill-session, +do, +set, +daemon stop, +run, +cp, +open --host
-        and write operations in +api are refused.
+        and write operations in +api and +script are refused.
 
         Exit status: 0 done, 1 failed, 2 usage, 3 no such session, pane or conversation, 4 liberttyd or
         Libertty unreachable, 5 busy (+pick, +input: the window is asking already), 124 out of time (+wait,

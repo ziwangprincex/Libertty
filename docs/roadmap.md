@@ -152,7 +152,7 @@
 | 功能 | Libertty |
 |---|---|
 | Check for Updates（菜单、每天自动检查、`auto-update = check/download/off`，Ghostty 同名项） | ✅ 更新包用 Ed25519 签名，公钥内置在 App 里；大小、SHA-256、签名都对上才装。实测：篡改过的包（连 SHA-256 一起伪造）会被拒绝，真包装好后版本号正确、代码签名完好（`tests/update-test.sh`）。装完重启，程序在 liberttyd 里不中断，窗口原样恢复 |
-| Homebrew cask（`brew install --cask ziwangprincex/libertty/libertty`，同时链接 `libertty` 命令） | ✅ `scripts/release.sh` 生成，`auto_updates true`；⬜ 还没发布（等你决定） |
+| Homebrew cask（`brew install --cask ziwangprincex/libertty/libertty`，同时链接 `libertty` 命令） | ✅ `scripts/release.sh` 生成，`auto_updates true`；已发布到 Homebrew tap，随稳定版更新 |
 | DMG 安装包 | ✅ `scripts/package.sh` |
 | Developer ID 签名和公证 | — 不做（你说不管）；Homebrew 安装时去掉隔离标记，DMG 第一次打开需要右键 ▸ 打开 |
 
@@ -324,15 +324,15 @@ Rex 在 11 月 16 日一天发了 1990–2003 八个版本，更新说明是空�
 
 ## 18. 布局交给 liberttyd、统一 API（2026-12-10 起）
 
-Rex 和 Libertty 之间剩下的差距，大多出在架构上，不在功能上。Rex 的服务端掌握标签页和分屏，命令行、Lua 和插件都走同一套能自我描述的 API。Libertty 的布局一直由 App 掌握：liberttyd 只替它保管一份不透明的副本，命令行要靠分布式通知去问正在运行的 App。分五步做，每一步都能单独发版。同时看同一个 workspace 的几台 Mac 之间，焦点和缩放同步；窗口位置、侧栏和字号仍归各台 Mac 自己。
+0.7.22 中，liberttyd 保存终端布局、校验修订号，并把窗口请求交给对应的 Mac 客户端。App 负责渲染、关闭确认和撤销。每台 Mac 各自保存窗口位置、侧栏和字号。下表记录第 18 节的实现范围，发布版功能见 [版本记录](CHANGELOG.md)。
 
 | 步骤 | 内容 | 状态 |
 |---|---|---|
 | P0 布局模型进 LiberttyCore | SavedState/SavedWindow/SavedTab/SavedPane 从 App 移到 Core（Linux 也能编译），JSON 与 windows.json 完全一致；加上标签页和分屏的纯函数操作：分屏、关闭（邻居接手焦点）、交换、移动、缩放、调整比例、均分、停放和取回、插入/删除/移动标签页、移到别的 workspace | ✅ `LayoutTests` |
 | P1 liberttyd 读懂并提供布局 | 新请求 `layouts`（feature `layouts`）：交回每台 Mac 的布局 JSON，最新的在前。布局同时写进 socket 旁边的 `.layouts` 文件（0600，原子替换）：guardian 拉起的 liberttyd（`--recover`）能找回窗口；takeover 照旧随会话一起交接；`+daemon stop`、SIGTERM、空闲退出时删掉；重新启动的 liberttyd 丢弃旧文件。`libertty +tabs` / `+layout`（`--all`、`--json`、`--host`）：先请正在运行的 App 立刻存一次（`save-layout`，remote-control = false 时也允许），所以刚 `+split` 完就能看到 | ✅ `layout-test.sh`（takeover、崩溃恢复、停止、重启都覆盖）、`LayoutCLITests` |
-| P2 liberttyd 成为布局的权威 | App 按 liberttyd 的布局树渲染；`+tab new/rename/close/select`、`+zoom`、`+window`；连主机时本地先乐观应用；旧版 App 退回不透明存储 | 部分完成。已实现运行中 App 的 `+tab`、`+window` 和 `+zoom`，布局仍由 App 修改 |
-| P3 统一 API | 每个操作带 JSON Schema，`+api list/describe/call`；目标可按名字、序号、短 ID 指定；客户端 UI 动作经 liberttyd 转发，不再用分布式通知；命令行、Lua、插件都走它 | 部分完成。`+api` 和 Lua 共用 24 个方法，覆盖会话定位与布局操作。插件和守护进程转发尚未接入 |
-| P4 常驻脚本 | liberttyd 里嵌 Lua（Linux 也嵌），类似 Rex 的 `init.lua`：订阅事件、注册命令 | |
+| P2 liberttyd 管理终端布局 | 远程工作区同步终端标签的新建、关闭、移动、改名、选择和分屏树。`+tab`、`+window`、`+zoom` 共用窗口操作。退出 App 后，本机已保存的标签可改名、移动、选择和缩放 | ✅ 0.7.22。新建和关闭走窗口的正常流程。文档混排和停放窗格保留在本机。旧客户端沿用原有布局存取协议 |
+| P3 统一 API | `+api list/describe/call`、Lua 和 JavaScript 插件使用同一份方法表和 JSON Schema。`targetResolve` 支持名称、序号和短 ID。窗口命令由本机 liberttyd 转发 | ✅ 0.7.22共 27 个方法。旧守护进程或无订阅者时兼容分布式通知。浏览器输出、编辑器关闭和交互式提问保留各自的回执协议 |
+| P4 常驻脚本 | macOS 和 Linux 的 liberttyd 加载 `init.lua`，接受事件订阅和命令注册。`+script list`、`reload`、`run` 支持 `--host` | ✅ 0.7.22。macOS 实测，Linux x86_64 和 arm64 交叉编译通过，待 Linux 运行验证 |
 
 已支持从 Mac 发起 SFTP 双向传输和远端文件只读预览。从主机主动请求 Mac 打开文件、ssh-agent 转发仍待实现。
 
@@ -349,4 +349,10 @@ Rex 和 Libertty 之间剩下的差距，大多出在架构上，不在功能上
 | 自动化 | `+api list/describe/call` 和 Lua 共享方法、参数校验与请求实现。关闭命令行控制时只允许只读方法。已保存布局可用 `layouts` 读取 | `AutomationAPITests`、`api-test.sh`、`api-layout.txt`、`lua-test.sh` |
 | 布局读取 | 本机查询默认只取当前客户端布局，保留跨主机回退和 `--all`。按需取会话信息，`+layout --json` 省一次查询。按窗口一次计算各工作区的前台标签 | `LayoutCLITests`、`layout-test.sh` |
 
-下一步先定义 P2 的布局版本、冲突处理和旧客户端回退，验证两台 Mac 同时改动、断线重连、App 退出后操作及守护进程接管。后续还需验证 P3 的跨客户端动作转发以及 P4 的常驻脚本生命周期和权限边界。
+P2 进展（2026-12-30，0.7.22）：每份布局有独立的修订号，随守护进程接管和崩溃恢复保留。读取后的条件写入用 `ifRevision` 检查版本，冲突时返回当前修订号。旧 App 仍可按原协议保存和读取。`tests/layout-test.sh` 用独立连接验证并发写入、重连后的过期写入，以及无窗口时的命令行修改。`tests/layout-reopen.py` 用隔离的真实 App 验证正常退出后进程仍运行，重新打开的窗口保留原会话 ID 并显示离线修改。
+
+同一台 Mac 上的两个独立 App 进程通过模拟 SSH 连接同一主机，分别使用独立配置和本机守护进程。测试覆盖标签顺序、标题、后台标签的创建和关闭、分屏比例、交换、均分、焦点、缩放、接管及离线重连。两端关闭同一个标签且撤销期结束后，第三个独立连接仍能使用该会话。协议测试还覆盖过期写入、非法树、旧标签全部失效后重新加入，以及工作区隔离。[协议测试](../tests/fixtures/store-layout.py) · [双客户端测试](../tests/workspace-view.py)
+
+插件用 `libertty.call(name, args)` 调用本机 API，参数错误会抛出 JavaScript 异常。窗口请求发出后，即使回执丢失也不会自动重放。关闭命令行控制后，`+script list` 仍可用，运行和重载请求会被拒绝。[插件测试](../tests/fixtures/plugins/hello/main.js) · [方法与权限](../tests/LiberttyTests/AutomationAPITests.swift)
+
+守护进程启动时加载所在机器的 `init.lua`。已注册的命令可通过 `scriptList`、`scriptRun` 和 `scriptReload` 调用。订阅回调收到事件名、会话 ID、时间和完整事件 JSON。重载失败时旧脚本继续运行。[使用示例](../README.zh-CN.md#在守护进程里运行-lua) · [资源限制](DEVELOPMENT.md) · [常驻脚本测试](../tests/daemon-script.py)

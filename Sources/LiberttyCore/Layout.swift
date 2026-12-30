@@ -70,6 +70,8 @@ public struct SavedTab: Codable, Sendable, Equatable {
     /// The workspace (named set of tabs) it belongs to; nil: the only one.
     /// A window's tabs are saved grouped by workspace, in order.
     public var workspace: String?
+    /// Stable across Macs that restore this workspace on the same host.
+    public var workspaceID: UUID?
     /// The front tab of its workspace.
     public var front: Bool?
     /// The git worktree it was made in (New Tab in Worktree…).
@@ -155,6 +157,14 @@ public struct SavedPane: Codable, Sendable, Equatable {
         self.resume = resume
         self.resumeCwd = resumeCwd
         self.resumeCommand = resumeCommand
+    }
+
+    fileprivate mutating func clearFontSizes() {
+        fontSize = nil
+        if var nodes = children {
+            for i in nodes.indices { nodes[i].clearFontSizes() }
+            children = nodes
+        }
     }
 
     public var isLeaf: Bool { children == nil }
@@ -248,6 +258,23 @@ extension SavedWindow {
         }
         copy.selected = min(copy.selected, max(0, copy.tabs.count - 1))
         return copy.tabs.isEmpty ? nil : copy
+    }
+
+    /// A second Mac joining a host workspace starts with its own display
+    /// settings; directory and split geometry still describe host sessions.
+    public mutating func useLocalAppearance(sidebar: Bool, inspector: Bool) {
+        frame = ""
+        self.sidebar = sidebar
+        self.inspector = inspector
+        collapsedGroups = nil
+        fontSize = nil
+        for i in tabs.indices {
+            tabs[i].panes?.clearFontSizes()
+            if var parked = tabs[i].parked {
+                for j in parked.indices { parked[j].pane.clearFontSizes() }
+                tabs[i].parked = parked
+            }
+        }
     }
 
     /// The workspace a tab belongs to, by name.

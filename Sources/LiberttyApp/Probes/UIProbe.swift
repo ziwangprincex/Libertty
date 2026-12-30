@@ -270,16 +270,23 @@ enum UIProbe {
         }
         // `libertty +split`, `+move-pane`, `+browser` and `+forward` from its
         // panes' shells, to this probe (requests name its private liberttyd's socket).
-        let paneRequests = DistributedNotificationCenter.default().addObserver(
-            forName: RemoteControl.notification, object: nil, queue: .main) { note in
-            guard let info = note.userInfo as? [String: String], RemoteControl.isForUs(info) else { return }
+        let handleRequest: ([String: String]) -> Void = { info in
             if info["kind"] == "browser" {
                 return BrowserAutomation.handle(info, in: [controller] + others, front: controller, newWindow: { nil }, activate: {})
             }
             if PaneRequests.handle(info, in: [controller] + others) { return }
-            _ = ForwardRequests.handle(info, in: [controller] + others)
+            if ForwardRequests.handle(info, in: [controller] + others) { return }
+            RemoteControl.answer(info, ["result": "no-pane"])
+        }
+        let paneRequests = DistributedNotificationCenter.default().addObserver(
+            forName: RemoteControl.notification, object: nil, queue: .main) { note in
+            guard let info = note.userInfo as? [String: String], RemoteControl.isForUs(info) else { return }
+            handleRequest(info)
         }
         defer { DistributedNotificationCenter.default().removeObserver(paneRequests) }
+        let windowActions = WindowActions(handle: handleRequest)
+        windowActions.listen()
+        defer { withExtendedLifetime(windowActions) {} }
         // AppleScript (the `applescript:` step): this probe's windows, a new one off screen too.
         Scripting.host = Scripting.Host(controllers: { [controller] + others }, openWindow: { command, directory in
             guard let other = try? TerminalWindowController(config: Config(), cols: 80, rows: 24) else { return nil }

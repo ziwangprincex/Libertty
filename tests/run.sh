@@ -828,7 +828,7 @@ expect sqlite 'ui-probe: all passed' $LIBERTTY --ui-probe "$(sed "s|@DIR@|$SQ|g"
 mkdir -p $PRIVATE/plugin-config/libertty
 cp -R $ROOT/tests/fixtures/plugins $PRIVATE/plugin-config/libertty/plugins
 expect plugins 'ui-probe: all passed' env XDG_CONFIG_HOME=$PRIVATE/plugin-config $LIBERTTY --ui-probe \
-  "$(sed -e "s|@DATA@|$PRIVATE/jobs/plugins|g" -e "s|@CONFIG@|$PRIVATE/plugin-config|g" $ROOT/tests/fixtures/plugins.txt)" $OUT
+  "$(sed -e "s|@DATA@|$PRIVATE/jobs/plugins|g" -e "s|@CONFIG@|$PRIVATE/plugin-config|g" $ROOT/tests/fixtures/plugins.txt)" $OUT --persist
 # The notebook block, in a jupyter of this run's (LIBERTTY_TEST_JUPYTER, the
 # one in build/jupyter, or the PATH's); skipped where there's none.
 JUPYTER=${LIBERTTY_TEST_JUPYTER:-}
@@ -973,6 +973,7 @@ expect forward 'forward: all passed' zsh $ROOT/tests/forward-test.sh $LIBERTTY
 expect terminfo 'terminfo: all passed' zsh $ROOT/tests/terminfo-test.sh $LIBERTTY
 # libertty +do: Lua scripts, their calls, events and programs.
 expect lua 'lua: all passed' zsh $ROOT/tests/lua-test.sh $LIBERTTY
+expect daemon-script 'daemon-script: all passed' python3 -I $ROOT/tests/daemon-script.py $LIBERTTY
 expect api 'api: all passed' zsh $ROOT/tests/api-test.sh $LIBERTTY
 expect api-layout 'ui-probe: all passed' env XDG_CONFIG_HOME=$PRIVATE/empty-config \
   $LIBERTTY --ui-probe "$(cat $ROOT/tests/fixtures/api-layout.txt)" $OUT --persist

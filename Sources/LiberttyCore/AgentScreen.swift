@@ -269,9 +269,7 @@ public enum AgentScreen {
     /// The config folder's `agents/`: `$XDG_CONFIG_HOME/libertty/agents`, else
     /// `~/.config/libertty/agents` (on a remote host, that host's).
     public static var userDirectory: String {
-        let env = ProcessInfo.processInfo.environment
-        let base = env["XDG_CONFIG_HOME"].flatMap { $0.isEmpty ? nil : $0 } ?? userHomeDirectory().appendingPath(".config")
-        return base.appendingPath("libertty/agents")
+        userConfigDirectory().appendingPath("agents")
     }
 
     /// Libertty's rules with yours over them, read again when a file in

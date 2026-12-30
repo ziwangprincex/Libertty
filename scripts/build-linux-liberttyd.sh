@@ -36,7 +36,7 @@ for arch in ${=ARCHS:-x86_64 aarch64}; do  # ${=…}: zsh splits it into words
 done
 # What they're built from (scripts/release.sh checks it): this commit's
 # daemon sources — uncommitted changes would make it a lie.
-if git -C $ROOT diff --quiet HEAD -- Sources/LiberttyCore Sources/liberttyd Sources/CPty Sources/CGhosttyVt; then
+if git -C $ROOT diff --quiet HEAD -- Sources/LiberttyCore Sources/liberttyd Sources/CPty Sources/CLua Sources/CGhosttyVt; then
   $ROOT/scripts/daemon-fingerprint.sh > $ROOT/Resources/remote/liberttyd-linux.source
 else
   echo "build-linux-liberttyd: the daemon's sources have uncommitted changes: no liberttyd-linux.source written" >&2

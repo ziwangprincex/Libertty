@@ -9,7 +9,7 @@ struct AutomationAPITests {
         #expect(Set(methods.map(\.name)).count == methods.count)
         let layouts: Set<String> = ["focus", "zoom", "tabNew", "tabRename", "tabSelect", "tabClose", "tabMove",
                                     "split", "movePane", "swapPane", "resizePane"]
-        let writing = layouts.union(["send", "sendKey", "kill", "rename"])
+        let writing = layouts.union(["send", "sendKey", "kill", "rename", "scriptReload", "scriptRun"])
         #expect(Set(methods.filter { $0.access == .drive }.map(\.name)) == writing)
         var config = Config()
         _ = config.set("remote-control", "false")
@@ -22,7 +22,9 @@ struct AutomationAPITests {
             #expect(required == method.arguments.filter { $0.value.required }.keys.sorted())
             let drives = writing.contains(method.name)
             #expect(entry["read_only"] as? Bool == !drives)
-            #expect((entry["requires_app"] as? Bool ?? false) == (layouts.contains(method.name) || method.name == "tabInspect"))
+            let offline = ["zoom", "tabRename", "tabSelect", "tabMove"].contains(method.name)
+            #expect((entry["requires_app"] as? Bool ?? false) == (!offline && (layouts.contains(method.name) || method.name == "tabInspect")))
+            #expect((entry["requires_app_on_host"] as? Bool ?? false) == offline)
             #expect(RemoteControlPolicy.refusal("+api", ["describe", method.name], config: config) == nil)
             for args in [["call", method.name], ["--json", "call", method.name, "-"], ["call", "--json", method.name, "@args"]] {
                 #expect((RemoteControlPolicy.refusal("+api", args, config: config) != nil) == drives)

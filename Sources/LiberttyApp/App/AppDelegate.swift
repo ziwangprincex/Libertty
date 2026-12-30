@@ -45,6 +45,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         #endif
     }
     private var saveTimer: Timer?
+    private lazy var windowActions = WindowActions { [weak self] info in self?.handleRemoteRequest(info) }
+    // Held from before restoration until process exit. A CLI edit already in
+    // progress finishes before startup chooses the layout it will render.
+    private var layoutOwner: Int32?
 
     func applicationWillFinishLaunching(_ notification: Notification) {
         // A held key repeats (vim's hjkl), as in every terminal, rather than
@@ -53,6 +57,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         UserDefaults.standard.register(defaults: ["ApplePressAndHoldEnabled": false])
         // Before any window: folders opened at launch get persistent sessions too.
         let config = ConfigStore.shared.config
+        layoutOwner = LayoutOwner.acquire(editing: false)
         // The interface's language, before any menu or window says a word.
         L10n.start(config.language)
         TerminalWindowController.oneShot = oneShot
@@ -141,7 +146,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         if !oneShot {
             MainActor.assumeIsolated { WelcomeWindowController.showIfNew(hadUsedBefore: hadUsedBefore) }
             MainActor.assumeIsolated { WebAccess.shared.apply(ConfigStore.shared.config) }
-            saveTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in self?.saveWindows() }
+            windowActions.listen()
+            saveTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
+                self?.windowActions.listen()
+                self?.saveWindows()
+            }
             MainActor.assumeIsolated { UpdateController.shared.start() }
             // The menu item says "Restart to Update" once one is downloaded.
             NotificationCenter.default.addObserver(forName: UpdateController.readyChanged, object: nil, queue: .main) { [weak self] _ in
@@ -237,7 +246,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     private static func bestLayout(live: Set<String>) -> SavedState? {
         let file = Restoration.load()
         guard Persistence.enabled, !Restoration.isPrivate,
-              case .layout(let held, mine: true) = Restoration.held(at: .local, local: true, timeout: 1),
+              case .layout(let held, mine: true, sharedViews: _) = Restoration.held(at: .local, local: true, timeout: 1),
               (held.savedAt ?? 0) > (file?.savedAt ?? 0) else { return file }
         // liberttyd's windows for this Mac, the file's for hosts.
         var merged = held
@@ -260,6 +269,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         }
         // Quitting keeps liberttyd's sessions running; the layout says where they go.
         saveWindows()
+        LayoutStore.shared.flushLocalOnQuit()
+        keepingSessionsOnQuit = !endingSessions
     }
 
     /// A window closed: the ports it asked its host to carry were for its
@@ -288,6 +299,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     private func saveWindows() {
         // (Held back, the layout waits as it was for the windows to come back.)
         guard !oneShot, !windowsHeldBack else { return }
+        if !Restoration.isPrivate, !keepingSessionsOnQuit { controllers.forEach { $0.refreshWorkspaceView() } }
         if ConfigStore.shared.config.windowSaveState == .never {
             if !controllers.isEmpty || FileManager.default.fileExists(atPath: Restoration.url.path) {
                 Restoration.save([])
@@ -333,6 +345,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
 
     private func register(_ controller: TerminalWindowController) {
         controller.onClose = { [weak self] c in
+            c.stopWorkspaceView()
             self?.controllers.removeAll { $0 === c }
             self?.hiddenForUndo.removeAll { $0 === c }
             self?.updateDockBadge()
@@ -340,6 +353,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         }
         // Hidden for undo: not a window to save or count; back on undo.
         controller.onHide = { [weak self] c in
+            c.stopWorkspaceView()
             self?.controllers.removeAll { $0 === c }
             self?.hiddenForUndo.append(c)
             self?.updateDockBadge()
@@ -429,6 +443,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     }
 
     private var endingSessions = false
+    private(set) var keepingSessionsOnQuit = false
 
     /// Quitting keeps liberttyd's programs running, so it needs no question;
     /// without persistence it ends them, so (as in Ghostty) it asks first.
@@ -784,11 +799,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         // Sessions there that no window on any Mac shows.
         let detached = Set(sessions.filter { $0.clients == 0 }.map(\.id))
         var opened = false
-        if case .layout(let state, let mine) = layout {
+        if case .layout(let state, let mine, let sharedViews) = layout {
             for saved in state.windows {
-                guard var window = saved.forConnect(detached: detached, documents: mine) else { continue }
+                // Only a modern, identified workspace can join panes that
+                // another Mac is already showing. Legacy layouts keep their
+                // detached-session behavior.
+                let mirroring = sharedViews && saved.tabs.allSatisfy { $0.workspaceID != nil }
+                let available = mirroring ? Set(sessions.map(\.id)) : detached
+                guard var window = saved.forConnect(detached: available, documents: mine) else { continue }
+                if mirroring && !mine {
+                    window.useLocalAppearance(sidebar: config.windowSidebar, inspector: config.windowInspector)
+                }
                 window.host = host.destination
-                guard let controller = TerminalWindowController.restore(window, live: detached, config: config) else { continue }
+                guard let controller = TerminalWindowController.restore(window, live: available, config: config) else { continue }
                 show(controller)
                 opened = true
             }
@@ -1054,6 +1077,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
 
     @objc private func remoteRequest(_ note: Notification) {
         guard let info = note.userInfo as? [String: String], RemoteControl.isForUs(info) else { return }
+        handleRemoteRequest(info)
+    }
+
+    private func handleRemoteRequest(_ info: [String: String]) {
         // remote-control = false: what drives Libertty is refused here too, not only by the command.
         if RemoteControlPolicy.refuses(info, config: ConfigStore.shared.config) {
             return RemoteControl.answer(info, ["result": "refused", "message": RemoteControlPolicy.message])

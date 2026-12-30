@@ -6,3 +6,8 @@ libertty.command("Say Hello", () => {
 });
 libertty.on("commandFinished", (e) => console.log("finished: " + e.command));
 setTimeout(() => console.log("timer fired"), 50);
+const session = libertty.call("list").sessions[0];
+const { tab } = libertty.call("tabInspect", { id: session.id });
+if (tab.focused === session.id) console.log("plugin inspected its tab");
+try { libertty.call("send", { id: session.id, text: false }); }
+catch (error) { console.log(error.message); }

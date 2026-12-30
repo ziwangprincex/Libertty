@@ -1,4 +1,5 @@
 import Foundation
+import LiberttyCore
 
 /// Program status records (OSC 7501), kept exactly as the specification asks.
 /// See `GhosttyTerminalProgramStatusFn` in vendor/ghostty/include/ghostty/vt/terminal.h
@@ -178,11 +179,6 @@ final class ProgramStatusStore {
     /// characters (direction overrides, zero-width joiners used to spoof, ...)
     /// before it is shown in chrome outside the terminal grid.
     static func sanitize(_ text: String) -> String {
-        String(String.UnicodeScalarView(text.unicodeScalars.filter { scalar in
-            switch scalar.properties.generalCategory {
-            case .control, .format, .lineSeparator, .paragraphSeparator: false
-            default: true
-            }
-        }))
+        SavedTab.displayTitle(text)
     }
 }

@@ -421,6 +421,7 @@ extension TerminalWindowController {
         // The tab to show instead: the next as the sidebar lists them (a
         // grouped one's order), else the one before.
         let next = tab === selectedTab ? SidebarGroups.successor(of: i, in: tabOrderAsListed).map { tabs[$0] } : nil
+        sharedViewLink?.didClose(tab.panes)
         tabs.remove(at: i)
         if tab === terminalTab, let other = tabs.last(where: \.isTerminal) { terminalTab = other }
         if tab === selectedTab {

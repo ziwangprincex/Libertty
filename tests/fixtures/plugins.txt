@@ -20,6 +20,8 @@ wait:1.0
 expect-page:Running
 expect-page:Say Hello
 expect-page:timer fired
+expect-page:plugin inspected its tab
+expect-page:send: text must be a string
 tab:1
 key:cmd+shift+p
 wait:0.4

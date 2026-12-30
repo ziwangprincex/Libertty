@@ -155,7 +155,7 @@ struct SettingsView: View {
                     .accessibilityHidden(true)
             }
             Text(model.title)
-                .font(.system(size: 15, weight: .semibold))
+                .font(.title2.weight(.semibold))
                 .accessibilityLabel(L10n.t("Settings page"))
                 .accessibilityValue(model.title)
         }
@@ -185,10 +185,10 @@ struct SettingsSidebar: View {
                     Text(L10n.t("No Results")).foregroundStyle(.secondary).frame(maxWidth: .infinity)
                 }
                 ForEach(results) { item in
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(item.title).lineLimit(1)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(item.title).font(.body).lineLimit(2)
                         Text(item.section.isEmpty ? item.page.path : "\(item.page.path) › \(item.section)")
-                            .font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(2)
+                            .font(.caption).foregroundStyle(.secondary).lineLimit(2)
                     }
                     .padding(.vertical, 2)
                     .tag("item:" + item.id)

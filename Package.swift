@@ -44,8 +44,11 @@ let package = Package(
     targets: [
         .systemLibrary(name: "CGhosttyVt", path: "Sources/CGhosttyVt"),
         .target(name: "CPty", path: "Sources/CPty"),
-        // Lua 5.4.9 (Sources/CLua, unmodified; LICENSE beside it), for `libertty +do`.
-        .target(name: "CLua", path: "Sources/CLua", cSettings: [.define("LUA_USE_MACOSX")]),
+        // Lua 5.4.9 for `libertty +do` and the daemon's init.lua.
+        .target(name: "CLua", path: "Sources/CLua", cSettings: [
+            .define("LUA_USE_MACOSX", .when(platforms: [.macOS])),
+            .define("LUA_USE_LINUX", .when(platforms: [.linux])),
+        ]),
         // Kubai Icons (icons.kubai.design, MIT): the interface's line-style icons, each with a motion
         // of its own. SwiftUI views, hosted where AppKit draws icons (Design/LineIcons.swift). The
         // line style only, from kubai-icons-swift 0.21.1; see Sources/KubaiIcons/README.md.
@@ -57,7 +60,7 @@ let package = Package(
         // What the app and liberttyd share: the pty, the daemon protocol and server.
         .target(
             name: "LiberttyCore",
-            dependencies: ["CGhosttyVt", "CPty"],
+            dependencies: ["CGhosttyVt", "CPty", "CLua"],
             path: "Sources/LiberttyCore",
             swiftSettings: vtSwift
         ),

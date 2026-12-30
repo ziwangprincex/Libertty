@@ -4,6 +4,24 @@ import LiberttyCore
 // The layout's model (SavedState, SavedWindow, SavedTab, SavedPane,
 // SavedParked) is LiberttyCore's Layout.swift: liberttyd reads it too.
 
+enum LayoutOwner {
+    /// Multiple GUI processes may coexist. A detached edit needs the socket's
+    /// layout to itself until its reply; children must never inherit the lock.
+    static func acquire(editing: Bool) -> Int32? {
+        let path = Wire.socketPath
+        guard Wire.prepareDirectory(for: path) == nil else { return nil }
+        let fd = open(path + ".layout-lock", O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0o600)
+        guard fd >= 0 else { return nil }
+        let mode = editing ? LOCK_EX | LOCK_NB : LOCK_SH
+        while flock(fd, mode) != 0 {
+            if errno == EINTR { continue }
+            close(fd)
+            return nil
+        }
+        return fd
+    }
+}
+
 enum Restoration {
     static var url: URL {
         // Test runs keep their own, so they never replace the user's layout.
@@ -114,7 +132,7 @@ enum Restoration {
     /// none. `unknown`: it couldn't be asked in time — unlike none, that
     /// mustn't let the windows it may hold be replaced.
     enum Held {
-        case layout(SavedState, mine: Bool)
+        case layout(SavedState, mine: Bool, sharedViews: Bool)
         case none
         case unknown
     }
@@ -125,7 +143,7 @@ enum Restoration {
     /// Mac; a Mac's own windows never go to another). Blocks for up to about
     /// twice `timeout`: call it off the main thread for a host.
     static func held(at address: DaemonAddress, local: Bool, timeout: Double) -> Held {
-        switch DaemonClient.request(.loadLayout, json: ["client": clientID, "local": local], needing: "layout",
+        switch DaemonClient.request(.loadLayout, json: ["client": clientID, "local": local, "workspaceTrees": !local], needing: "layout",
                                     timeout: timeout, address: address) {
         case .unanswered: return .unknown
         // An older liberttyd keeps none.
@@ -133,7 +151,7 @@ enum Restoration {
         case .answered(let frame):
             guard frame.kind == .result, let (header, body) = frame.headerAndBody else { return .unknown }
             guard !body.isEmpty, let state = try? JSONDecoder().decode(SavedState.self, from: body) else { return .none }
-            return .layout(state, mine: header["client"] as? String == clientID)
+            return .layout(state, mine: header["client"] as? String == clientID, sharedViews: header["workspaceViews"] as? Bool == true)
         }
     }
 }
@@ -160,11 +178,21 @@ final class LayoutStore {
     /// `done`, on the main queue, once nothing is waiting to go to `host`
     /// nor on its way there (taken or not).
     func whenSent(host: String, _ done: @escaping () -> Void) {
+        afterSending(host) { DispatchQueue.main.async(execute: done) }
+    }
+
+    func flushLocalOnQuit() {
+        let done = DispatchSemaphore(value: 0)
+        afterSending("") { done.signal() }
+        _ = done.wait(timeout: .now() + 2)
+    }
+
+    private func afterSending(_ host: String, _ done: @escaping () -> Void) {
         queue.async {
             if self.busy.contains(host) || self.waiting[host] != nil {
                 self.sentWaiters[host, default: []].append(done)
             } else {
-                DispatchQueue.main.async(execute: done)
+                done()
             }
         }
     }
@@ -173,7 +201,7 @@ final class LayoutStore {
     private func next(_ host: String) {
         guard !busy.contains(host) else { return }
         guard let payload = waiting.removeValue(forKey: host) else {
-            sentWaiters.removeValue(forKey: host)?.forEach { DispatchQueue.main.async(execute: $0) }
+            sentWaiters.removeValue(forKey: host)?.forEach { $0() }
             return
         }
         busy.insert(host)
@@ -243,6 +271,7 @@ extension TerminalWindowController {
             for tab in workspace {
                 if tab === selectedTab { selectedIndex = saved.count }
                 var entry = Self.savedTab(tab)
+                entry.workspaceID = workspaces[w].id
                 if named { entry.workspace = workspaceNames[w] }
                 if tab === workspaceFrontTabs[w] { entry.front = true }
                 saved.append(entry)
@@ -404,6 +433,7 @@ extension TerminalWindowController {
                 guard let url = TerminalWindowController.document(path) else { continue }
                 let doc = TerminalTab(document: DocumentView(url: url, theme: config.resolvedTheme,
                                                              renderMarkdown: config.markdownRendered))
+                doc.restoredWorkspaceID = t.workspaceID
                 doc.restoredWorkspace = t.workspace
                 doc.restoredSelected = t.front == true
                 doc.unread = t.unread == true
@@ -420,6 +450,7 @@ extension TerminalWindowController {
             tab.worktree = t.worktree
             tab.muted = t.muted == true
             tab.unread = t.unread == true
+            tab.restoredWorkspaceID = t.workspaceID
             tab.restoredWorkspace = t.workspace
             tab.restoredSelected = t.front == true
             for entry in t.parked ?? [] {

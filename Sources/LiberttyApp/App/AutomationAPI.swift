@@ -1,7 +1,7 @@
 import Foundation
 import LiberttyCore
 
-/// The operations scripts may call. The command line and Lua both use the
+/// The operations scripts may call. The CLI, Lua and JS plugins use the
 /// same descriptions, argument checks and requests. Wire operations
 /// absent here (takeover, shutdown, etc.) aren't available by name.
 enum AutomationAPI {
@@ -92,6 +92,7 @@ enum AutomationAPI {
 
     enum Target: Equatable {
         case daemon(Wire.Kind)
+        case script(String)
         case app(LayoutOperation)
         case resolve
     }
@@ -136,8 +137,9 @@ enum AutomationAPI {
             var entry: [String: Any] = ["name": name, "description": summary, "read_only": access == .read,
                                         "input_schema": input, "output_schema": result]
             if let feature { entry["feature"] = feature }
-            if case .app = target {
-                entry["requires_app"] = true
+            if case .app(let operation) = target {
+                entry["requires_app"] = !operation.editsSavedLayout
+                if operation.editsSavedLayout { entry["requires_app_on_host"] = true }
                 entry["supports_host"] = true
             }
             return entry
@@ -163,7 +165,11 @@ enum AutomationAPI {
                 guard let selector = args["target"] as? String else { throw Usage("targetResolve: target is required") }
                 return ["ok": true, "id": try SessionTarget.resolve(selector, address: address)]
             case .app(let operation):
-                return try operation.call(args, host: address.host, deadline: deadline)
+                return try operation.call(args, address: address, deadline: deadline)
+            case .script(let operation):
+                var request = args
+                request["op"] = operation
+                return try askDaemon(.script, args: request, address: address, client: client, deadline: deadline)
             case .daemon(let kind):
                 return try askDaemon(kind, args: args, address: address, client: client, deadline: deadline)
             }
@@ -241,6 +247,12 @@ enum AutomationAPI {
                feature: "waitUntil", output: ["status": "integer", "reached": "string", "ended": "boolean"]),
         Method("layouts", .daemon(.layouts), .read, "Read the last saved layouts, optionally for one client ID.",
                ["client": .optionalID], feature: "layouts", output: ["layouts": "array"]),
+        Method("scriptList", .script("list"), .read, "List init.lua command names, one per line.",
+               feature: "scripts", output: ["text": "string"]),
+        Method("scriptReload", .script("reload"), .drive, "Reload the daemon's init.lua and list its commands.",
+               feature: "scripts", output: ["text": "string"]),
+        Method("scriptRun", .script("run"), .drive, "Run a registered init.lua command with optional text.",
+               ["name": .id, "text": .optionalText], feature: "scripts", output: ["text": "string"]),
         Method(.focus, "Focus a pane."),
         Method(.zoom, "Zoom a pane in its tab or restore the split.", ["mode": .choice(["toggle", "on", "off"])]),
         Method(.tabNew, "Open a new tab after this pane's tab.", ["title": .optionalText, "focus": .flag(true)]),

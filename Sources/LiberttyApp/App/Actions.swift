@@ -237,14 +237,17 @@ final class ActionBox: NSObject {
     init(_ action: Action) { self.action = action }
 }
 
-/// `libertty +action` and `libertty +new-window` reach the running app as
-/// distributed notifications: one-way, no socket to manage. Each carries
-/// its liberttyd socket, and only a Libertty using the same one acts on it (a
-/// test instance on its own socket never touches the everyday one).
+/// Route through the local daemon first. With older daemons or persistence
+/// disabled, the notification includes the socket to isolate app instances.
 enum RemoteControl {
     static let notification = Notification.Name("dev.libertty.terminal.remote")
 
     static func post(_ info: [String: String]) {
+        if WindowActions.request(info, timeout: 3) != nil { return }
+        notify(info)
+    }
+
+    private static func notify(_ info: [String: String]) {
         var info = info
         info["socket"] = Wire.socketPath
         DistributedNotificationCenter.default().postNotificationName(
@@ -262,6 +265,7 @@ enum RemoteControl {
     /// Answer a request that asked (`info["reply"]`); nothing for one that didn't.
     static func answer(_ info: [String: String], _ answer: [String: String]) {
         guard let token = info["reply"], !token.isEmpty else { return }
+        if token.hasPrefix("ui:") { return WindowActions.answer(String(token.dropFirst(3)), answer) }
         var reply = answer
         reply["token"] = token
         DistributedNotificationCenter.default().postNotificationName(
@@ -274,6 +278,7 @@ enum RemoteControl {
     /// without the pane says `no-pane` at once, so that waits a moment for
     /// the other's word.
     static func request(_ info: [String: String], timeout: Double) -> [String: String]? {
+        if let answer = WindowActions.request(info, timeout: timeout) { return answer }
         let token = UUID().uuidString
         var answers: [[String: String]] = []
         let observer = DistributedNotificationCenter.default().addObserver(forName: replied, object: nil, queue: .main) { note in
@@ -283,7 +288,7 @@ enum RemoteControl {
         defer { DistributedNotificationCenter.default().removeObserver(observer) }
         var request = info
         request["reply"] = token
-        post(request)
+        notify(request)
         var deadline = Date().addingTimeInterval(timeout)
         var provisional = false
         while Date() < deadline {

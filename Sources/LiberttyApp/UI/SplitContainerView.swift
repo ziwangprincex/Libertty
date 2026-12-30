@@ -372,6 +372,18 @@ final class SplitContainerView: NSView {
 
     // MARK: Structure
 
+    /// Install a peer's split geometry without replacing the terminal views.
+    func installSharedTree(_ tree: PaneNode) {
+        animator?.finish()
+        for old in views where old.superview === self && tree.find(old) == nil { old.removeFromSuperview() }
+        root = tree
+        for leaf in tree.leaves where leaf.superview !== self {
+            addSubview(leaf, positioned: .below, relativeTo: dividers.first)
+        }
+        if tree.isLeaf { zoomed = nil }
+        layoutPanes()
+    }
+
     /// Split `pane`, the new pane budding out of it toward `direction`.
     /// `share`: how much of the space the new pane ends up with. False when
     /// `pane` isn't in the split (any more), or `newPane` is already.

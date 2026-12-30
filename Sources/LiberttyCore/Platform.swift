@@ -107,6 +107,11 @@ func currentExecutablePath() -> String? {
     #endif
 }
 
+func userConfigDirectory() -> String {
+    let base = ProcessInfo.processInfo.environment["XDG_CONFIG_HOME"].flatMap { $0.isEmpty ? nil : $0 }
+    return (base ?? userHomeDirectory().appendingPath(".config")).appendingPath("libertty")
+}
+
 func userHomeDirectory() -> String {
     if let home = ProcessInfo.processInfo.environment["HOME"], !home.isEmpty { return home }
     if let pw = getpwuid(getuid()), let dir = pw.pointee.pw_dir { return String(cString: dir) }

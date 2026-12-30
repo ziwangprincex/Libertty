@@ -1,5 +1,6 @@
 import AppKit
 import JavaScriptCore
+import LiberttyCore
 
 /// Plugins (Tern's plugins): JavaScript in the config folder's `plugins/`,
 /// each a folder with `plugin.json` and its `main.js` (or one `NAME.js`).
@@ -341,8 +342,44 @@ final class Plugin {
 
     private func onMain<T>(_ work: () -> T) -> T { Thread.isMainThread ? work() : DispatchQueue.main.sync(execute: work) }
 
+    /// JS runs on the plugin queue. Only window access needs the main thread.
+    private func automation(_ name: String, json: String, run: Run) throws -> [String: Any] {
+        let method = try AutomationAPI.method(name)
+        guard json.utf8.count <= AutomationAPI.maxBytes,
+              let args = try JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any] else {
+            throw AutomationAPI.Usage("expected a JSON object of at most 16 MB")
+        }
+        let allowed = onMain { current === run && (method.access == .read || ConfigStore.shared.config.remoteControl) }
+        guard allowed else { throw AutomationAPI.Failure(RemoteControlPolicy.message) }
+        if case .app(let operation) = method.target {
+            try method.validate(args)
+            let request = try operation.request(args, host: "")
+            let reply = onMain { () -> [String: String]? in
+                guard current === run else { return nil }
+                let windows = (NSApp.delegate as? AppDelegate)?.allControllers
+                    ?? [PluginHost.shared.frontController()].compactMap { $0 }
+                return PaneRequests.layoutReply(request, in: windows)
+            }
+            return try operation.result(reply, info: request)
+        }
+        return try method.call(args, address: .local, client: "plugin", deadline: Date().addingTimeInterval(3))
+    }
+
     /// The functions the prelude wraps as `libertty.*` (each checks it's still this run's).
     private func nativeAPI(run: Run) -> [String: Any] {
+        let call: @convention(block) (String, String) -> String = { [weak self, weak run] name, json in
+            guard let self, let run else { return #"{"error":"plugin stopped"}"# }
+            let response: [String: Any]
+            do {
+                response = ["value": try self.automation(name, json: json, run: run)]
+            } catch let error as AutomationAPI.Failure {
+                response = ["error": error.message]
+            } catch {
+                response = ["error": String(describing: error)]
+            }
+            guard let data = try? JSONSerialization.data(withJSONObject: response) else { return #"{"error":"invalid reply"}"# }
+            return String(decoding: data, as: UTF8.self)
+        }
         let log: @convention(block) (String, String) -> Void = { [weak self] level, text in self?.record(level, text, run: run) }
         let commands: @convention(block) (String) -> Void = { [weak self] json in
             let titles = (try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String]) ?? []
@@ -414,7 +451,7 @@ final class Plugin {
             try? FileManager.default.createDirectory(at: storageFile.deletingLastPathComponent(), withIntermediateDirectories: true)
             try? JSONSerialization.data(withJSONObject: all, options: .sortedKeys).write(to: storageFile, options: .atomic)
         }
-        return ["log": log, "commands": commands, "timer": timer, "notify": notify, "send": send, "open": open,
+        return ["call": call, "log": log, "commands": commands, "timer": timer, "notify": notify, "send": send, "open": open,
                 "cwd": cwd, "screen": screen, "storageGet": storageGet, "storageSet": storageSet]
     }
 
@@ -448,6 +485,11 @@ final class Plugin {
           globalThis.clearTimeout = globalThis.clearInterval = (id) => { timers.delete(id); };
           const guard = (fn, ...args) => { try { fn(...args); } catch (e) { console.error(e); } };
           globalThis.libertty = Object.freeze({
+            call(name, args = {}) {
+              const reply = JSON.parse(n.call(String(name), JSON.stringify(args)));
+              if (reply.error !== undefined) throw new Error(reply.error);
+              return reply.value;
+            },
             command(title, fn) {
               if (typeof fn !== "function") throw new TypeError("libertty.command(title, fn): fn must be a function");
               commands.push({ title: String(title), fn });

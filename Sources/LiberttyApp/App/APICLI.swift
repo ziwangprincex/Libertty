@@ -37,7 +37,9 @@ enum APICLI {
             case .list where !json:
                 for method in AutomationAPI.methods {
                     var description = method.summary
-                    if case .app = method.target { description += " (running app)" }
+                    if case .app(let operation) = method.target {
+                        description += operation.editsSavedLayout ? " (saved locally or in a running window)" : " (running app)"
+                    }
                     print(method.name.padding(toLength: 14, withPad: " ", startingAt: 0)
                           + (method.access == .read ? "read   " : "write  ") + description)
                 }

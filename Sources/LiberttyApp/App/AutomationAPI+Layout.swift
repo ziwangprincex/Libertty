@@ -1,11 +1,18 @@
 import Foundation
+import LiberttyCore
 
 extension AutomationAPI {
-    /// These operations need a window on this Mac. Always send the host
-    /// with the session ID, including an empty host for local panes.
+    /// Layout operations target a session and its host (empty for local panes).
     enum LayoutOperation: String {
         case focus, zoom, tabNew, tabRename, tabSelect, tabInspect, tabMove, tabClose
         case split, movePane, swapPane, resizePane
+
+        var editsSavedLayout: Bool {
+            switch self {
+            case .zoom, .tabRename, .tabSelect, .tabMove: true
+            default: false
+            }
+        }
 
         private var success: String {
             switch self {
@@ -68,12 +75,11 @@ extension AutomationAPI {
             }
         }
 
-        func call(_ args: [String: Any], host: String, deadline: Date?) throws -> [String: Any] {
-            let info = try request(args, host: host)
-            guard CLI.liberttyRunning else { throw Failure("Libertty isn't running", CLI.ExitCode.unreachable) }
+        func call(_ args: [String: Any], address: DaemonAddress, deadline: Date?) throws -> [String: Any] {
+            let info = try request(args, host: address.host)
             let timeout = min(10, deadline?.timeIntervalSinceNow ?? 10)
             guard timeout > 0 else { throw Failure("out of time", CLI.ExitCode.timeout) }
-            let answer = RemoteControl.request(info, timeout: timeout)
+            let answer = TabCLI.send(info, address: address, timeout: timeout)
             return try result(answer, info: info)
         }
 
@@ -96,6 +102,8 @@ extension AutomationAPI {
                 throw Failure(answer?["message"] ?? "no window shows session \(id)", CLI.ExitCode.notFound)
             case "refused", "error":
                 throw Failure(answer?["message"] ?? "Libertty refused \(rawValue)")
+            case "unreachable":
+                throw Failure(answer?["message"] ?? "Libertty didn't answer", CLI.ExitCode.unreachable)
             case "busy":
                 throw Failure(answer?["message"] ?? "the window is waiting for a response", CLI.ExitCode.busy)
             default:

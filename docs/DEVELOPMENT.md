@@ -11,7 +11,7 @@ release goes out. The README covers building and using it.
 | `Sources/LiberttyApp/Probes/` | The UI probe, benches, traces, snapshots and every `--…-probe`: compiled only with `LIBERTTY_PROBES` (debug builds), one probe a file. |
 | `Sources/Libertty/` | The executable: `Launch.run()`. |
 | `Sources/LiberttyCore/`, `Sources/liberttyd/` | What the app and the daemon share; the daemon. |
-| `Sources/CLua/` | Lua 5.4.9, unmodified (MIT), built as a library for `libertty +do`; `libertty_lua.c` is the one shim it needs (registry and upvalue constants, and a header the Swift code can use). Linked into the app only, not the daemon. |
+| `Sources/CLua/` | Vendored Lua 5.4.9 (MIT). `libertty_lua.c` exposes C constants to `+do`. `libertty_script.c` keeps the daemon’s protected Lua calls in C, including allocations during argument setup. |
 | `tests/LiberttyTests/` | Unit tests (swift-testing). |
 | `tests/` | The headless suite (`run.sh`), its fixtures, and the checks run by hand. |
 | `Sources/KubaiIcons/`, `Resources/kubai-icons/` | The interface's icons: [Kubai Icons](https://icons.kubai.design/) in its line style (MIT), vendored; `Design/LineIcons.swift` maps every icon the app names to one of them. The app's own full-colour feature icons used to be here (`assets/icons/`); they are gone, the line icons replaced them. The app icon is the pixel sprite in `assets/icon/build-app-icon.mjs` (`node assets/icon/build-app-icon.mjs [--preview FILE]` writes its icns, PNGs, SVG and favicon). |
@@ -26,6 +26,22 @@ release goes out. The README covers building and using it.
 | `tests/screen-check.sh` | 30 s, takes the screen | A built app on the real screen, driven from outside (its config, its menus) through Rex's layouts, the Settings window and the Theme Customizer: one contact sheet to look at, and checks (on the stage, inside the screen's visible part, no gap beside the sidebar, every pane its header). Works with Stage Manager. Needs Screen Recording and Accessibility for the terminal. `release.sh` runs it. |
 | `tests/linux.sh` | a few minutes, needs Docker | liberttyd on real Linux (aarch64, x86_64; bash and fish) through the remote probe. |
 | `tests/update-test.sh` | a few minutes | The updater, offline: a signed update installs, a forged one doesn't, a background download waits out Low Data Mode. Its probes keep sessions, so it wants a liberttyd of its own: `P=$(mktemp -d); LIBERTTY_DAEMON_SOCKET=$P/d.sock LIBERTTY_DATA_DIR=$P zsh tests/update-test.sh`. |
+
+Two manual layout checks use isolated AppKit processes. From a debug build,
+run `python3 tests/layout-reopen.py .build/debug/Libertty` to check edits made
+while the app is closed, or `python3 tests/workspace-view.py .build/debug/Libertty`
+to check two clients sharing one daemon over the test SSH transport. Both need
+a logged-in macOS desktop.
+
+`python3 tests/daemon-script.py .build/debug/Libertty` exercises the resident
+Lua VM on a private daemon. Each initialization or callback gets 250,000 Lua
+instructions. The heap limit is 8 MiB per VM. The script runs on a serial
+queue with up to 256 pending events. It skips events over 64 KiB or when the
+queue fills. Handlers receive `event`, `id`, `time` and the full `+events` JSON
+as `json`. Command handlers take one string and return a printable value.
+Only the daemon owner’s `init.lua` is loaded, with no group or world write
+permission. The VM exposes base operations, math, string, table and UTF-8.
+Commands register during initialization. A failed reload keeps the old VM.
 
 CI (`.github/workflows/ci.yml`) runs the unit tests and the suite on a Mac and
 builds liberttyd for Linux with Swift's static Linux SDK, starting it on

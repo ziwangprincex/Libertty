@@ -202,6 +202,8 @@ enum CLISpec {
         Command(name: "+clients", summary: "who is connected to liberttyd", flags: [Flag("--json")], hostable: true),
         Command(name: "+api", summary: "list, describe or call automation methods", flags: [Flag("--json")],
                 arguments: [.choice(["list", "describe", "call"]), .choice(AutomationAPI.methods.map(\.name)), .text], hostable: true),
+        Command(name: "+script", summary: "manage the daemon's init.lua commands",
+                arguments: [.choice(["list", "reload", "run"]), .text, .text], hostable: true),
         Command(name: "+do", summary: "run a Lua script (SCRIPT.lua, -e CODE, - or CODE)",
                 flags: [Flag("--args", .text, "arguments as JSON, @FILE or -"), Flag("--json", nil, "indent what it returns"),
                         Flag("--for", .text, "give up after this long (10m)")],

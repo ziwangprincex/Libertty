@@ -74,7 +74,7 @@ extension ProbeLauncher {
             }
             check("layout kept there", stored)
             var readBack = false
-            if case .layout(let back, mine: true) = Restoration.held(at: host.address, local: false, timeout: 5) {
+            if case .layout(let back, mine: true, sharedViews: _) = Restoration.held(at: host.address, local: false, timeout: 5) {
                 readBack = back.windows.first?.tabs.first?.panes?.session == session.persistentID
             }
             check("layout read back", readBack)

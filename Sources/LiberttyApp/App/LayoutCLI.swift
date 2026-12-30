@@ -11,6 +11,7 @@ enum LayoutCLI {
         var client: String
         var local: Bool
         var at: Double
+        var revision: String?
         /// Nil: none this version can read (another version's).
         var state: SavedState?
 
@@ -26,11 +27,12 @@ enum LayoutCLI {
             client = try c.decode(String.self, forKey: .client)
             local = try c.decodeIfPresent(Bool.self, forKey: .local) ?? false
             at = try c.decodeIfPresent(Double.self, forKey: .at) ?? 0
+            revision = try c.decodeIfPresent(String.self, forKey: .revision)
             // One unreadable layout doesn't hide the others.
             state = try? c.decodeIfPresent(SavedState.self, forKey: .state)
         }
 
-        private enum CodingKeys: String, CodingKey { case client, local, at, state }
+        private enum CodingKeys: String, CodingKey { case client, local, at, revision, state }
     }
 
     static func tabs(_ args: [String]) -> Int32 { run(args, command: "+tabs") }
@@ -351,11 +353,13 @@ enum LayoutCLI {
         var local: Bool
         var at: Double
         var mine: Bool
+        var revision: String?
         var windows: [SavedWindow]?
         init(_ entry: Kept, mine: Bool) {
             client = entry.client
             local = entry.local
             at = entry.at
+            revision = entry.revision
             self.mine = mine
             windows = entry.state?.windows
         }

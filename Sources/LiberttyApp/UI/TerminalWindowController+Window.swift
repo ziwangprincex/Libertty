@@ -236,6 +236,13 @@ extension TerminalWindowController {
 
     func windowWillClose(_ notification: Notification) {
         closedForGood = true
+        // AppKit can close every window after applicationWillTerminate saved
+        // the layout. A normal Quit detaches those daemon sessions; closing a
+        // window explicitly still ends its sessions and offers Undo.
+        if (NSApp.delegate as? AppDelegate)?.keepingSessionsOnQuit == true {
+            allPanes.filter { $0.session.persistentID == nil }.forEach { $0.session.terminate() }
+            return
+        }
         documentsClosed(documents(in: everyTab))
         // The worktrees it was asked to take with it, once its programs end.
         removeWorktreesOnClose()

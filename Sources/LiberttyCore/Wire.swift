@@ -48,8 +48,8 @@ public enum Wire {
         case wait = 15        // {id, until?: exit|prompt|idle, idleMs?} → result {ok, status | reached} once it
                               // ends, or its shell shows a prompt, or its output is quiet for idleMs
         case clear = 16       // {atPrompt}: ⌘K, done by liberttyd so every copy clears at one point
-        case storeLayout = 17 // header {client, local?} | a Mac's window layout, opaque (empty: none) → result {ok}
-        case loadLayout = 18  // {client, local?} → result: header {client} | that Mac's, else (not local) the latest host layout
+        case storeLayout = 17 // header {client, local?, ifRevision?} | layout bytes (empty: remove) → {ok, revision?}
+        case loadLayout = 18  // {client, local?} → header {client, revision?} | this Mac's or the latest host layout
         case events = 19      // {kinds?: [String]} → result {ok}, then `event` frames until the connection closes
         case rename = 20      // {id, label}: name a session ("" for none) → result {ok, label}
         case sendKey = 21     // {id, keys: ["ctrl+c", "enter", …]}: press them, encoded as the program wants → result {ok}
@@ -70,6 +70,12 @@ public enum Wire {
                               // clear them; the screen and scrollback stay
         case layouts = 31     // {client?} → result {ok, layouts: [{client, local, at, state?}]}: the window layouts
                               // kept here (`storeLayout`), newest first; `state` the app's, as JSON (none: not JSON)
+        case editLayout = 32  // {client, local, action, ifRevision?, localFile?: base64} → {ok, revision?, result?, error?}
+        case workspaceView = 33 // WorkspaceViewRequest → ordered event frames with WorkspaceViewUpdate
+        case uiListen = 34    // app subscription for pane actions
+        case uiAction = 35    // CLI → daemon → app, with a single-use reply ID
+        case uiReply = 36     // app → daemon, returned as result to the caller
+        case script = 37      // list, reload or invoke a command registered by init.lua
         case upload = 40      // header {batch, path} | the file's bytes: kept where liberttyd runs → result {ok, path}
 
         // liberttyd → its guardian (DaemonGuardian), after hello/welcome:
@@ -113,6 +119,8 @@ public enum Wire {
         if let path = ProcessInfo.processInfo.environment["LIBERTTY_DAEMON_SOCKET"], !path.isEmpty { return path }
         return defaultSocketPath
     }
+
+    public static var usesDefaultSocket: Bool { socketPath == defaultSocketPath }
 
     static var defaultSocketPath: String {
         #if os(Linux)

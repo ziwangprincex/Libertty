@@ -178,6 +178,9 @@ public final class DaemonServer {
         var local: Bool
         var data: Data
         var at: Double
+        var revision: String?
+        // Older snapshots have no UUID. Keep their token stable across recovery.
+        var token: String { revision ?? "legacy-" + String(at.bitPattern, radix: 16) }
     }
     /// They're kept in a file beside the socket as well, for the liberttyd
     /// its guardian starts should this one go (`--recover`): the windows
@@ -186,10 +189,21 @@ public final class DaemonServer {
     private struct LayoutsFile: Codable {
         var version: Int
         var layouts: [Layout]
+        var views: [String: ViewRecord]?
     }
+    private struct ViewRecord: Codable {
+        var view: WorkspaceView
+        var revision: UUID
+        var at: Double
+    }
+    // Both dictionaries are protected by layoutsFileLock. Registration,
+    // persistence and fanout share that order, including the initial reply.
+    private var views: [String: ViewRecord] = [:]
+    private var watchers: [String: [ObjectIdentifier: DaemonEvents.Listener]] = [:]
     /// One write at a time, each of the layouts as they are by then.
     private let layoutsFileLock = NSLock()
-    private static func layoutKey(_ client: String, local: Bool) -> String { local ? "local:" + client : client }
+    private let uiActions = UIActionRelay()
+    private static func layoutKey(_ client: String, local: Bool) -> String { (local ? "local:" : "host:") + client }
     /// The newest so many, each at most so big (a layout is a few KB): all of
     /// them fit in the one frame a takeover carries them in.
     private static let maxLayouts = 32, maxLayoutBytes = 1 << 20
@@ -198,7 +212,8 @@ public final class DaemonServer {
     /// an app asks before it relies on any of it (an older liberttyd drops a
     /// request it doesn't know without a word).
     static let features = ["layout", "catchUp", "waitUntil", "events", "label", "inputMode", "sendKey", "report", "permissions",
-                           "agentScreen", "foreground", "upload", "admin", "ports", "layouts"]
+                           "agentScreen", "foreground", "upload", "admin", "ports", "layouts", "layoutEdits", "workspaceViews", "workspaceTrees",
+                           "uiActions", "closeIfUnattached", "scripts"]
 
     /// The login this liberttyd runs in, settled once: it can't change, and
     /// every `welcome` carries it.
@@ -249,13 +264,168 @@ public final class DaemonServer {
         lock.lock()
         let all = Array(layouts.values)
         lock.unlock()
-        guard !all.isEmpty else {
-            unlink(layoutsPath)
-            return
+        _ = persistLayouts(all)
+    }
+
+    /// Called under layoutsFileLock. A conditional edit is only acknowledged
+    /// once the guardian's replacement daemon can recover its new revision.
+    private func persistLayouts(_ all: [Layout]) -> Bool {
+        if all.isEmpty && views.isEmpty { return unlink(layoutsPath) == 0 || errno == ENOENT }
+        guard let data = try? JSONEncoder().encode(LayoutsFile(version: 1, layouts: all, views: views.isEmpty ? nil : views)) else { return false }
+        return replacePrivateFile(layoutsPath, with: data, sync: false)
+    }
+
+    /// Compare and replace under the same lock. A legacy store has no
+    /// precondition. An empty token expects the entry to be absent.
+    private func storeLayout(_ data: Data, client: String, local: Bool, expected: String?) -> [String: Any] {
+        let key = Self.layoutKey(client, local: local)
+        layoutsFileLock.lock()
+        defer { layoutsFileLock.unlock() }
+        lock.lock()
+        let refused = handingOver
+        var next = layouts
+        lock.unlock()
+        if refused { return ["ok": false, "error": Wire.handingOver] }
+        let current = next[key]
+        let token = current?.token ?? ""
+        if let expected, expected != token {
+            return ["ok": false, "result": "conflict", "error": "layout changed", "revision": token]
         }
-        guard let data = try? JSONEncoder().encode(LayoutsFile(version: 1, layouts: all)) else { return }
-        // Not synced: it's for this liberttyd going, not the machine.
-        replacePrivateFile(layoutsPath, with: data, sync: false)
+        if expected != nil && data == (current?.data ?? Data()) { return ["ok": true, "revision": token] }
+        let revision = data.isEmpty ? "" : UUID().uuidString
+        if data.isEmpty {
+            next[key] = nil
+        } else {
+            next[key] = Layout(client: client, local: local, data: data, at: Date().timeIntervalSince1970, revision: revision)
+            if next.count > Self.maxLayouts, let oldest = next.min(by: { $0.value.at < $1.value.at }) {
+                next[oldest.key] = nil
+            }
+        }
+        guard persistLayouts(Array(next.values)) else { return ["ok": false, "error": "could not save layout"] }
+        lock.lock()
+        layouts = next
+        lock.unlock()
+        return ["ok": true, "revision": revision]
+    }
+
+    private func stopWatching(_ key: String, _ connection: Connection) {
+        layoutsFileLock.lock()
+        defer { layoutsFileLock.unlock() }
+        watchers[key]?[ObjectIdentifier(connection)] = nil
+        if watchers[key]?.isEmpty == true { watchers[key] = nil }
+    }
+
+    private func updateWorkspaceView(_ request: WorkspaceViewRequest, from connection: Connection,
+                                     watching: inout String?) -> String? {
+        let key = request.workspace.uuidString
+        let joining = watching == nil
+        guard joining ? request.revision == nil : (watching == key && request.revision != nil) else { return "bad workspace subscription" }
+        guard request.view.validStructure else { return "bad workspace structure" }
+        layoutsFileLock.lock()
+        defer { layoutsFileLock.unlock() }
+        lock.lock()
+        let replacing = handingOver
+        let live = Set(sessions.keys)
+        let current = views[key]
+        let all = Array(layouts.values)
+        lock.unlock()
+        if replacing { return Wire.handingOver }
+        let previous = current?.view.liveView(in: live)
+        let proposed = request.view.liveView(in: live)
+        var accepted = previous
+        if joining {
+            if previous == nil { accepted = proposed }
+            else if previous?.tabs == nil, var seed = proposed, let tabs = seed.tabs,
+                    let focus = previous?.session, let front = tabs.first(where: { $0.sessions.contains(focus) }) {
+                seed.session = focus
+                seed.zoomed = previous?.zoomed == true && front.leaves.count > 1
+                accepted = seed
+            }
+        } else if request.revision == current?.revision, var proposed {
+            // A focus-only client can't erase an existing tree.
+            if proposed.tabs == nil { proposed.tabs = previous?.tabs }
+            if proposed.validStructure { accepted = proposed }
+        }
+        guard let accepted else { return "no live workspace pane" }
+        let change = accepted != current?.view
+        if change {
+            var next = views
+            if next[key] == nil, next.count >= 256 {
+                guard let oldest = next.filter({ watchers[$0.key] == nil }).min(by: { $0.value.at < $1.value.at }) else {
+                    return "too many active workspaces"
+                }
+                next[oldest.key] = nil
+            }
+            next[key] = ViewRecord(view: accepted, revision: UUID(), at: Date().timeIntervalSince1970)
+            let previous = views
+            views = next
+            guard persistLayouts(all) else { views = previous; return "could not save workspace focus" }
+        }
+        guard let record = views[key] else { return "no workspace view" }
+        let source = ObjectIdentifier(connection)
+        if joining {
+            watching = key
+            watchers[key, default: [:]][source] = DaemonEvents.Listener(connection: connection, kinds: nil)
+        }
+        // The sender also gets the authoritative value on a stale or no-op
+        // write. Slow sockets use the same bounded queues as daemon events.
+        var closing: Set<String>?
+        if change, !joining, let requested = request.closing, let old = previous?.tabs, let new = accepted.tabs {
+            let removed = Set(old.flatMap(\.sessions)).subtracting(new.flatMap(\.sessions))
+            closing = requested.intersection(removed)
+        }
+        for (id, watcher) in watchers[key] ?? [:] where id == source || change {
+            let update = WorkspaceViewUpdate(revision: record.revision, view: record.view, reply: id == source, closing: closing)
+            if let data = try? JSONEncoder().encode(update), !watcher.send(data) { watcher.connection.close() }
+        }
+        return nil
+    }
+
+    /// A join is a projection, never a rewrite of the Mac's saved layout.
+    private func joinedLayout(_ data: Data) -> Data {
+        guard var state = try? JSONDecoder().decode(SavedState.self, from: data), state.version == 1 else { return data }
+        let snapshot = layoutsFileLock.withLock { views }
+        let live = lock.withLock { Set(sessions.keys) }
+        for i in state.windows.indices {
+            state.windows[i].restoreWorkspaces { id in
+                guard let view = snapshot[id.uuidString]?.view, view.validStructure else { return nil }
+                return view.liveView(in: live)
+            }
+        }
+        return (try? JSONEncoder().encode(state)) ?? data
+    }
+
+    private func editLayout(_ request: [String: Any]) -> [String: Any] {
+        guard let client = request["client"] as? String, !client.isEmpty, let local = request["local"] as? Bool,
+              let action = request["action"] as? [String: String],
+              request["ifRevision"] == nil || request["ifRevision"] is String else {
+            return ["ok": false, "error": "bad layout edit"]
+        }
+        lock.lock()
+        let current = layouts[Self.layoutKey(client, local: local)]
+        let targetIsLive = action["id"].flatMap { sessions[$0] } != nil
+        lock.unlock()
+        if let expected = request["ifRevision"] as? String, expected != (current?.token ?? "") {
+            return ["ok": false, "result": "conflict", "error": "layout changed", "revision": current?.token ?? ""]
+        }
+        do {
+            var file: Data?
+            if let text = request["localFile"] as? String {
+                guard local, text.utf8.count <= Self.maxLayoutBytes * 2, let bytes = Data(base64Encoded: text),
+                      bytes.count <= Self.maxLayoutBytes else { return ["ok": false, "error": "invalid local layout"] }
+                file = bytes
+            }
+            guard let baseline = current?.data ?? (targetIsLive ? file : nil) else {
+                return ["ok": false, "result": "no-pane", "error": "no saved layout for this Mac"]
+            }
+            let data = try SavedLayoutEdit.apply(action, to: baseline, localFile: current == nil ? nil : file)
+            guard data.count <= Self.maxLayoutBytes else { return ["ok": false, "error": "layout too large"] }
+            return storeLayout(data, client: client, local: local, expected: current?.token ?? "")
+        } catch let error as SavedLayoutEdit.Failure {
+            return ["ok": false, "result": error.result, "error": error.message]
+        } catch {
+            return ["ok": false, "error": "this daemon cannot edit this layout format"]
+        }
     }
 
     /// A liberttyd started afresh: one before it on this socket ended with
@@ -267,6 +437,7 @@ public final class DaemonServer {
         guard let data = readPrivateFile(layoutsPath, maxBytes: Self.maxLayouts * Self.maxLayoutBytes * 2),
               let file = try? JSONDecoder().decode(LayoutsFile.self, from: data), file.version == 1 else { return }
         lock.lock()
+        views = file.views ?? [:]
         for entry in file.layouts where !entry.client.isEmpty && entry.data.count <= Self.maxLayoutBytes {
             let key = Self.layoutKey(entry.client, local: entry.local)
             if let have = layouts[key], have.at >= entry.at { continue }
@@ -279,6 +450,7 @@ public final class DaemonServer {
     }
 
     private func serve() -> Never {
+        DaemonScripts.shared.start()
         listener = libertty_sock_listen(path)
         guard listener >= 0 else {
             Self.log("can't listen on \(path): \(String(cString: strerror(errno)))")
@@ -438,7 +610,9 @@ public final class DaemonServer {
         // `+wait` and `+events` askers that hang up stop being told.
         var waitedOn: [DaemonSession] = []
         var listener: DaemonEvents.Listener?
+        var watching: String?
         defer {
+            if let watching { stopWatching(watching, connection) }
             bound?.detach(connection)
             waitedOn.forEach { $0.dropWaiters(connection) }
             if let listener { DaemonEvents.shared.stop(listener) }
@@ -512,7 +686,11 @@ public final class DaemonServer {
             case .kill:
                 if let id = frame.json["id"] as? String {
                     guard let s = session(id) else { fail("no session \(id)"); continue }
-                    s.terminate()
+                    if frame.json["ifUnattached"] as? Bool == true {
+                        s.closeIfUnattached()
+                    } else {
+                        s.terminate()
+                    }
                     connection.send(.result, json: ["ok": true])
                 } else {
                     // A pane closing: the program ends unless another window shows it.
@@ -628,25 +806,32 @@ public final class DaemonServer {
                 guard let (header, body) = frame.headerAndBody, let client = header["client"] as? String,
                       !client.isEmpty, body.count <= Self.maxLayoutBytes else { fail("bad layout"); continue }
                 let local = header["local"] as? Bool ?? false
-                lock.lock()
-                // Mid-takeover the newer liberttyd's copy is already taken:
-                // a layout taken now would be lost. The app tries again.
-                let refused = handingOver
-                if !refused {
-                    let key = Self.layoutKey(client, local: local)
-                    if body.isEmpty {
-                        layouts[key] = nil
-                    } else {
-                        layouts[key] = Layout(client: client, local: local, data: body, at: Date().timeIntervalSince1970)
-                        while layouts.count > Self.maxLayouts, let oldest = layouts.min(by: { $0.value.at < $1.value.at }) {
-                            layouts[oldest.key] = nil
-                        }
-                    }
+                if header["ifRevision"] != nil && !(header["ifRevision"] is String) { fail("bad layout revision"); continue }
+                let answer = storeLayout(body, client: client, local: local, expected: header["ifRevision"] as? String)
+                connection.send(.result, json: answer)
+            case .script:
+                guard frame.payload.count <= 65536, let request = frame.decode([String: String].self) else {
+                    fail("invalid script request or larger than 64 KiB")
+                    continue
                 }
-                lock.unlock()
-                if refused { fail(Wire.handingOver); continue }
-                writeLayouts()
-                connection.send(.result, json: ["ok": true])
+                connection.send(.result, json: DaemonScripts.shared.request(request))
+            case .uiListen:
+                guard bound == nil, watching == nil, listener == nil else { fail("needs a dedicated connection"); return }
+                uiActions.listen(connection)
+                return
+            case .uiAction:
+                guard frame.payload.count <= 16 << 20, let info = frame.decode([String: String].self) else {
+                    fail("invalid UI request")
+                    continue
+                }
+                connection.send(.result, encoding: uiActions.forward(info))
+            case .workspaceView:
+                // Leave room for all 256 workspaces alongside 32 base64 layouts.
+                guard frame.payload.count <= 64 << 10,
+                      let request = frame.decode(WorkspaceViewRequest.self) else { fail("bad workspace view"); return }
+                if let problem = updateWorkspaceView(request, from: connection, watching: &watching) { fail(problem); return }
+            case .editLayout:
+                connection.send(.result, json: editLayout(frame.json))
             case .loadLayout:
                 // The asking Mac's own entry; for a host's windows, else the
                 // latest any Mac stored.
@@ -657,8 +842,9 @@ public final class DaemonServer {
                 var pick = layouts[Self.layoutKey(client, local: local)]
                 if pick == nil, !local { pick = layouts.values.filter { !$0.local }.max { $0.at < $1.at } }
                 lock.unlock()
-                let body = pick?.data ?? Data()
-                _ = body.withUnsafeBytes { connection.send(.result, header: ["client": pick?.client ?? ""], body: $0) }
+                var body = pick?.data ?? Data()
+                if !local, json["workspaceTrees"] as? Bool == true, !body.isEmpty { body = joinedLayout(body) }
+                _ = body.withUnsafeBytes { connection.send(.result, header: ["client": pick?.client ?? "", "revision": pick?.token ?? "", "workspaceViews": true], body: $0) }
             case .layouts:
                 // Every Mac's, for `+layout` and `+tabs`: they're the app's
                 // own JSON, handed on as it is (an older app's, or a newer
@@ -668,7 +854,7 @@ public final class DaemonServer {
                 let kept = layouts.values.filter { only == nil || $0.client == only }.sorted { $0.at > $1.at }
                 lock.unlock()
                 let entries: [[String: Any]] = kept.map { entry in
-                    var answer: [String: Any] = ["client": entry.client, "local": entry.local, "at": entry.at]
+                    var answer: [String: Any] = ["client": entry.client, "local": entry.local, "at": entry.at, "revision": entry.token]
                     if let state = try? JSONSerialization.jsonObject(with: entry.data) { answer["state"] = state }
                     return answer
                 }
@@ -789,10 +975,11 @@ public final class DaemonServer {
         layoutsFileLock.lock()
         lock.lock()
         let kept: [[String: Any]] = layouts.values.map {
-            ["client": $0.client, "local": $0.local, "data": $0.data.base64EncodedString(), "at": $0.at]
+            ["client": $0.client, "local": $0.local, "data": $0.data.base64EncodedString(), "at": $0.at, "revision": $0.token]
         }
         lock.unlock()
-        connection.send(.result, json: ["ok": true, "sessions": handed, "layouts": kept])
+        let viewData = try? JSONEncoder().encode(views)
+        connection.send(.result, json: ["ok": true, "sessions": handed, "layouts": kept, "workspaceViews": viewData?.base64EncodedString() ?? ""])
         Self.log("handed over \(handed) sessions; exiting")
         // exit(), not return: nothing may end the programs on the way out.
         exit(0)
@@ -854,9 +1041,12 @@ public final class DaemonServer {
                               let data = Data(base64Encoded: text), data.count <= Self.maxLayoutBytes else { continue }
                         let local = entry["local"] as? Bool ?? false
                         layouts[Self.layoutKey(client, local: local)] =
-                            Layout(client: client, local: local, data: data, at: entry["at"] as? Double ?? 0)
+                            Layout(client: client, local: local, data: data, at: entry["at"] as? Double ?? 0,
+                                   revision: entry["revision"] as? String)
                     }
                     lock.unlock()
+                    if let encoded = frame.json["workspaceViews"] as? String, let data = Data(base64Encoded: encoded),
+                       let saved = try? JSONDecoder().decode([String: ViewRecord].self, from: data) { views = saved }
                     // Ours from now on (none: an earlier one's file mustn't stay).
                     writeLayouts()
                 }
@@ -1787,6 +1977,12 @@ final class DaemonSession {
         pty.terminate()
     }
 
+    func closeIfUnattached() {
+        lock.withLock {
+            if clients.isEmpty { terminate() }
+        }
+    }
+
     /// A window closed its pane: end the program, or with other windows still
     /// showing it (mirrors), just let this one go. Decided and done in one
     /// go: two mirrors closing at once mustn't each see the other and both
@@ -1794,14 +1990,9 @@ final class DaemonSession {
     func close(from connection: Connection) {
         lock.lock()
         let others = clients.contains { $0.connection !== connection }
-        if others { letGo(connection) }
+        if others { letGo(connection) } else { terminate() }
         lock.unlock()
-        if others {
-            connection.close()
-        } else {
-            endingOnPurpose()
-            pty.terminate()
-        }
+        if others { connection.close() }
     }
 
     // MARK: Inspection

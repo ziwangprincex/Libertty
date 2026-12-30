@@ -508,10 +508,13 @@ public final class RemotePTY: TerminalBackend {
         let c = currentConnection
         let id = id, address = address
         if address.isRemote {
-            // Never hold up quitting on the network; while the link is down,
-            // a separate connection ends it by name.
+            // Older daemons ignore unknown kill options. Require support
+            // before asking a different connection to close a detached pane.
             writeQueue.async {
-                if c?.send(.kill, json: [:]) != true { _ = DaemonClient.request(.kill, json: ["id": id], address: address) }
+                if c?.send(.kill, json: [:]) != true {
+                    _ = DaemonClient.request(.kill, json: ["id": id, "ifUnattached": true],
+                                             needing: "closeIfUnattached", address: address)
+                }
             }
             return
         }
@@ -520,17 +523,25 @@ public final class RemotePTY: TerminalBackend {
     }
 
     public func detach() {
+        detach(closingPane: false)
+    }
+
+    /// A peer approved a close. Only release this attachment, never kill
+    /// by ID if this connection has gone down or another mirror is active.
+    public func detach(closingPane: Bool) {
         stateLock.lock()
         guard !detached else { return stateLock.unlock() }
         detached = true
         let c = connection
         stateLock.unlock()
         // After queued input and resizes have gone out.
-        writeQueue.async { c?.close() }
+        writeQueue.async {
+            if closingPane { _ = c?.send(.kill, json: [:]) }
+            c?.close()
+        }
     }
 
-    /// Ended or let go of while the link was being made: a kill by name
-    /// finds nothing until the session exists, and a hang-up had no
+    /// Ended or let go of while the link was being made: a hang-up had no
     /// connection to close. Done now over `c`; true if so.
     private func settled(_ c: Connection) -> Bool {
         stateLock.lock()

@@ -17,12 +17,29 @@ final class ConnectPanel: NSObject, NSWindowDelegate {
 
     nonisolated private static let recentKey = "RecentHosts"
 
-    nonisolated static var recentHosts: [String] { UserDefaults.standard.stringArray(forKey: recentKey) ?? [] }
+    // A separate data directory also owns its recent hosts. macOS may serve
+    // the same UserDefaults domain even to processes with different homes.
+    nonisolated private static var recentHostsFile: URL? {
+        guard let dir = ProcessInfo.processInfo.environment["LIBERTTY_DATA_DIR"], !dir.isEmpty else { return nil }
+        return Blocks.dataDirectory.appendingPathComponent("recent-hosts.json")
+    }
+
+    nonisolated static var recentHosts: [String] {
+        guard let file = recentHostsFile else { return UserDefaults.standard.stringArray(forKey: recentKey) ?? [] }
+        guard let data = try? Data(contentsOf: file) else { return [] }
+        return (try? JSONDecoder().decode([String].self, from: data)) ?? []
+    }
 
     static func remember(_ destination: String) {
         var list = recentHosts.filter { $0 != destination }
         list.insert(destination, at: 0)
-        UserDefaults.standard.set(Array(list.prefix(10)), forKey: recentKey)
+        let recent = Array(list.prefix(10))
+        if let file = recentHostsFile {
+            try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            if let data = try? JSONEncoder().encode(recent) { try? data.write(to: file, options: .atomic) }
+        } else {
+            UserDefaults.standard.set(recent, forKey: recentKey)
+        }
     }
 
     /// Show it; with `destination`, connect to that right away (`libertty +connect`).

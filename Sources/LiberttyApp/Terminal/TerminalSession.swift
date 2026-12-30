@@ -219,10 +219,10 @@ final class TerminalSession {
     /// up, then as the host has it. If the host no longer has it (it
     /// rebooted), a new shell starts in `workingDirectory` instead.
     static func reattach(_ id: String, host: RemoteHost, size: GridSize, workingDirectory: String?,
-                         config: Config = ConfigStore.shared.config) throws -> TerminalSession {
+                         config: Config = ConfigStore.shared.config, createIfMissing: Bool = true) throws -> TerminalSession {
         let session = try TerminalSession(size: size, config: config)
         session.workingDirectory = workingDirectory
-        session.join(host, id: id, command: nil, workingDirectory: workingDirectory, config: config)
+        session.join(host, id: id, command: nil, workingDirectory: workingDirectory, config: config, createIfMissing: createIfMissing)
         return session
     }
 
@@ -243,7 +243,7 @@ final class TerminalSession {
     }
 
     private func join(_ host: RemoteHost, id: String, command: String?, workingDirectory: String?, config: Config,
-                      environment: [String: String] = [:]) {
+                      environment: [String: String] = [:], createIfMissing: Bool = true) {
         startedAt = nil  // a host's start time isn't this Mac's to measure
         self.host = host
         persistentID = id
@@ -252,7 +252,7 @@ final class TerminalSession {
         // Attaching a new id fails, and then this creates it: one path for
         // new sessions and for sessions a restarted host lost.
         let remote = RemotePTY.reattaching(id: id, address: host.address, fallback: {
-            guard var request = host.createRequest(id: id, command: command, workingDirectory: workingDirectory,
+            guard createIfMissing, var request = host.createRequest(id: id, command: command, workingDirectory: workingDirectory,
                                                    size: size, config: config)
             else { return nil }
             // The host's own names stay as they were (`LIBERTTY_SESSION` is the id just made).
@@ -483,6 +483,11 @@ final class TerminalSession {
     func terminate() {
         recorder?.end()
         pty?.terminate()
+    }
+
+    func leaveMirror(closed: Bool) {
+        delegate = nil
+        (pty as? RemotePTY)?.detach(closingPane: closed)
     }
 
     // MARK: Program resume (OSC 7577)

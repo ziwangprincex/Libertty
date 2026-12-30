@@ -70,12 +70,15 @@ final class DaemonEvents {
     /// Tell everyone listening for `kind`. Cheap when nobody is.
     func publish(_ kind: String, session id: String, _ fields: [String: Any] = [:]) {
         let interested = lock.withLock { listeners.filter { $0.wants(kind) } }
-        guard !interested.isEmpty else { return }
+        let scripted = DaemonScripts.shared.wants(kind)
+        guard scripted || !interested.isEmpty else { return }
         var event = fields
         event["event"] = kind
         event["id"] = id
-        event["time"] = Date().timeIntervalSince1970
+        let time = Date().timeIntervalSince1970
+        event["time"] = time
         guard let frame = try? JSONSerialization.data(withJSONObject: event, options: [.sortedKeys]) else { return }
+        if scripted { DaemonScripts.shared.publish(kind, session: id, time: time, frame: frame) }
         let behind = interested.filter { !$0.send(frame) }
         guard !behind.isEmpty else { return }
         lock.withLock { listeners.removeAll { l in behind.contains { $0 === l } } }

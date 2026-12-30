@@ -7,6 +7,16 @@ import SwiftUI
 /// is a macro first, whose plugin only Xcode ships (not the Command Line Tools).
 typealias ViewState<Value> = SwiftUI.State<Value>
 
+private extension View {
+    /// Keep longer explanations readable when the Settings window is widened.
+    func settingsNote() -> some View {
+        font(.callout)
+            .lineSpacing(2)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: 400, alignment: .leading)
+    }
+}
+
 // MARK: - A page from the registry
 
 /// A page whose controls are all in the registry: its sections in order,
@@ -55,7 +65,7 @@ struct SettingsForm: View {
                         .id(row.id)
                     }
                 } header: {
-                    if !section.title.isEmpty { Text(section.title) }
+                    if !section.title.isEmpty { Text(section.title).font(.headline) }
                 } footer: {
                     SectionFooter(model: model, page: page, section: section.title)
                 }
@@ -136,12 +146,12 @@ struct SectionFooter: View {
                 Text(L10n.t("Teach Claude Code and Codex how to use Libertty: their tabs say when they work, wait for you or are done."))
                 if !model.agentReport.isEmpty { Text(model.agentReport).textSelection(.enabled) }
             }
-            .font(.system(size: 11))
+            .settingsNote()
             .foregroundStyle(.secondary)
             .frame(maxWidth: .infinity, alignment: .leading)
         case (.terminal, L10n.t("Shell")):
             Text(L10n.t("The startup command is an executable and its arguments, run through /bin/sh -c; empty runs your login shell."))
-                .font(.system(size: 11)).foregroundStyle(.secondary)
+                .settingsNote().foregroundStyle(.secondary)
                 .multilineTextAlignment(.leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
         default:
@@ -157,24 +167,23 @@ struct RowLabel: View {
     var title: String?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(title ?? item.title)
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title ?? item.title).font(.body)
             if !item.help.isEmpty {
                 Text(item.help)
-                    .font(.system(size: 11))
+                    .settingsNote()
                     .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
             }
             if let file = model.lockedFile(of: item) {
                 Text(L10n.t("Set in config file %@").replacingOccurrences(of: "%@", with: file))
-                    .font(.system(size: 11))
+                    .settingsNote()
                     .foregroundStyle(.orange)
             }
             if let problem = model.problems[item.id] {
-                Text(problem).font(.system(size: 11)).foregroundStyle(.red)
+                Text(problem).settingsNote().foregroundStyle(.red)
             }
             if let note = model.notes[item.id] {
-                Text(note).font(.system(size: 11)).foregroundStyle(.secondary)
+                Text(note).settingsNote().foregroundStyle(.secondary)
             }
         }
     }
@@ -333,6 +342,7 @@ struct StepperRow: View {
             HStack(spacing: 4) {
                 TextField("", value: value, format: .number)
                     .textFieldStyle(.roundedBorder)
+                    .monospacedDigit()
                     .multilineTextAlignment(.trailing)
                     .frame(width: 48)
                     .accessibilityLabel(item.title)
@@ -392,13 +402,11 @@ struct TilesRow: View {
     let items: [SettingsItem]
 
     var body: some View {
-        HStack(alignment: .top, spacing: 0) {
-            ForEach(Array(items.enumerated()), id: \.offset) { index, item in
-                if index > 0 { Divider().padding(.horizontal, 18) }
+        HStack(alignment: .top, spacing: 24) {
+            ForEach(items) { item in
                 VStack(alignment: .leading, spacing: 8) {
                     Text(item.title)
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(.secondary)
+                        .font(.callout.weight(.medium))
                         .accessibilityAddTraits(.isHeader)
                     HStack(spacing: 10) {
                         if case .tiles(let options) = item.kind {

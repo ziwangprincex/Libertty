@@ -7,22 +7,11 @@ import LiberttyCore
 enum PaneRequests {
     /// Handled (it was one of these); false leaves `info` to the caller.
     static func handle(_ info: [String: String], in controllers: [TerminalWindowController]) -> Bool {
+        if let reply = layoutReply(info, in: controllers) {
+            RemoteControl.answer(info, reply)
+            return true
+        }
         switch info["kind"] {
-        case "tab", "inspect-tab", "zoom", "focus":
-            RemoteControl.answer(info, tabRequest(info, in: controllers))
-            return true
-        case "split":
-            split(info, in: controllers)
-            return true
-        case "move-pane":
-            move(info, in: controllers)
-            return true
-        case "swap-pane", "resize-pane":
-            arrange(info, in: controllers)
-            return true
-        case "list-panes":
-            list(info, in: controllers)
-            return true
         case "resume":
             resume(info, in: controllers)
             return true
@@ -34,6 +23,27 @@ enum PaneRequests {
             return true
         default:
             return false
+        }
+    }
+
+    private struct LookupFailure: Error {
+        let reply: [String: String]
+    }
+
+    static func layoutReply(_ info: [String: String], in controllers: [TerminalWindowController]) -> [String: String]? {
+        do {
+            switch info["kind"] {
+            case "tab", "inspect-tab", "zoom", "focus": return tabRequest(info, in: controllers)
+            case "split": return try split(info, in: controllers)
+            case "move-pane": return try move(info, in: controllers)
+            case "swap-pane", "resize-pane": return try arrange(info, in: controllers)
+            case "list-panes": return list(info, in: controllers)
+            default: return nil
+            }
+        } catch let failure as LookupFailure {
+            return failure.reply
+        } catch {
+            return ["result": "error", "message": error.localizedDescription]
         }
     }
 
@@ -175,7 +185,7 @@ enum PaneRequests {
 
     /// Every terminal pane of every window, one line each: where it is, its
     /// session, and how it's drawn — text size and font, cell, scale, grid.
-    private static func list(_ info: [String: String], in controllers: [TerminalWindowController]) {
+    private static func list(_ info: [String: String], in controllers: [TerminalWindowController]) -> [String: String] {
         var lines: [String] = []
         for (w, controller) in controllers.enumerated() {
             let groups = controller.workspaceTabs
@@ -190,17 +200,17 @@ enum PaneRequests {
                 }
             }
         }
-        RemoteControl.answer(info, ["result": "ok", "text": lines.joined(separator: "\n")])
+        return ["result": "ok", "text": lines.joined(separator: "\n")]
     }
 
     /// `{beside, direction?, share?, cwd?, command?, focus?, keepOpen?}`: a new pane
     /// beside the one showing session `beside`. Answers `made` with the new
     /// pane's session ID ("" for one outside liberttyd), `no-pane`, `refused`
     /// (it's parked) or `error`, with why.
-    private static func split(_ info: [String: String], in controllers: [TerminalWindowController]) {
-        guard let (controller, pane) = find(info["beside"], in: controllers, answering: info) else { return }
+    private static func split(_ info: [String: String], in controllers: [TerminalWindowController]) throws -> [String: String] {
+        let (controller, pane) = try find(info["beside"], in: controllers, host: info["host"])
         if controller.isOutOfSplit(pane) {
-            return RemoteControl.answer(info, ["result": "refused", "message": "it's parked (unpark it first)"])
+            return ["result": "refused", "message": "it's parked (unpark it first)"]
         }
         let direction = SplitContainerView.Direction(cliName: info["direction"] ?? "right") ?? .right
         let share = info["share"].flatMap(Double.init).map { CGFloat(min(0.9, max(0.1, $0))) } ?? 0.5
@@ -219,9 +229,9 @@ enum PaneRequests {
                                             workingDirectory: info["cwd"].flatMap { $0.isEmpty ? nil : $0 }, focus: focus,
                                             keepOpen: info["keepOpen"] == "1", environment: environment)
         } catch {
-            return RemoteControl.answer(info, ["result": "error", "message": error.localizedDescription])
+            return ["result": "error", "message": error.localizedDescription]
         }
-        guard let new = made else { return RemoteControl.answer(info, ["result": "no-pane"]) }
+        guard let new = made else { return ["result": "no-pane"] }
         // Named after it started: liberttyd keeps the name, and the pane hears it there —
         // the host's liberttyd when the pane is on a host.
         if let label = info["label"], !label.isEmpty, let id = new.session.persistentID {
@@ -233,14 +243,14 @@ enum PaneRequests {
             if controller.isQuick { QuickTerminal.shared.show() } else { controller.window?.makeKeyAndOrderFront(nil) }
             Probe.activateApp()
         }
-        RemoteControl.answer(info, ["result": "made", "session": new.session.persistentID ?? ""])
+        return ["result": "made", "session": new.session.persistentID ?? ""]
     }
 
     /// `{id, to: new-tab | new-window | tab:N}`: the pane showing `id` moves.
     /// Answers `moved`, `no-pane`, or `refused` with why — then nothing moves
     /// and nothing comes forward.
-    private static func move(_ info: [String: String], in controllers: [TerminalWindowController]) {
-        if let to = info["to"], to.hasPrefix("beside:") { return arrange(info, in: controllers) }
+    private static func move(_ info: [String: String], in controllers: [TerminalWindowController]) throws -> [String: String] {
+        if let to = info["to"], to.hasPrefix("beside:") { return try arrange(info, in: controllers) }
         let target: TerminalWindowController.MoveTarget, action: Action
         switch info["to"] ?? "" {
         case "new-tab": (target, action) = (.newTab, .moveSurfaceToNewTab)
@@ -249,32 +259,32 @@ enum PaneRequests {
             let n = Int(to.dropFirst(4))!
             (target, action) = (.tab(n), .moveSurfaceToTab(n))
         default:
-            return RemoteControl.answer(info, ["result": "refused", "message": "where to: new-tab, new-window or tab:N"])
+            return ["result": "refused", "message": "where to: new-tab, new-window or tab:N"]
         }
-        guard let (controller, pane) = find(info["id"], in: controllers, answering: info) else { return }
+        let (controller, pane) = try find(info["id"], in: controllers, host: info["host"])
         if let why = controller.whyNotMove(pane, to: target) {
-            return RemoteControl.answer(info, ["result": "refused", "message": why])
+            return ["result": "refused", "message": why]
         }
         // Brought forward and focused first: the moves act on the focused pane.
         // Asked again then: bringing it forward may have changed its split.
         guard controller.reveal(paneID: pane.paneID), controller.focusedTerminal === pane, controller.canMoveFocusedPane(to: target) else {
-            return RemoteControl.answer(info, ["result": "refused", "message": "its split changed meanwhile"])
+            return ["result": "refused", "message": "its split changed meanwhile"]
         }
         ActionDispatcher.perform(action, in: pane, controller: controller)
         Probe.activateApp()
-        RemoteControl.answer(info, ["result": "moved"])
+        return ["result": "moved"]
     }
 
     /// Within a split: `swap-pane {id, with}`, `resize-pane {id, direction,
     /// points}` (direction `equalize` evens it out), `move-pane {id, to:
     /// beside:OTHER, side}`. Answers swapped, resized or moved; `no-pane`
     /// (with which: `missing`); `refused` with why.
-    private static func arrange(_ info: [String: String], in controllers: [TerminalWindowController]) {
-        guard let (controller, pane) = find(info["id"], in: controllers, answering: info) else { return }
+    private static func arrange(_ info: [String: String], in controllers: [TerminalWindowController]) throws -> [String: String] {
+        let (controller, pane) = try find(info["id"], in: controllers, host: info["host"])
         let other: TerminalView?
         if info["kind"] == "swap-pane" || info["to"]?.hasPrefix("beside:") == true {
             let otherID = info["with"] ?? String((info["to"] ?? "").dropFirst("beside:".count))
-            guard let (_, found) = find(otherID, in: [controller], answering: info) else { return }
+            let (_, found) = try find(otherID, in: [controller], host: info["host"])
             other = found
         } else {
             other = nil
@@ -297,9 +307,9 @@ enum PaneRequests {
             result = controller.arrange(pane, .beside(other!, side)) ?? "moved"
         }
         if ["swapped", "resized", "moved"].contains(result) {
-            RemoteControl.answer(info, ["result": result])
+            return ["result": result]
         } else {
-            RemoteControl.answer(info, ["result": "refused", "message": result])
+            return ["result": "refused", "message": result]
         }
     }
 
@@ -319,17 +329,14 @@ enum PaneRequests {
         return matches
     }
 
-    /// Answer the request directly when the lookup failed.
     private static func find(_ id: String?, in controllers: [TerminalWindowController],
-                             answering info: [String: String]) -> (TerminalWindowController, TerminalView)? {
-        let matches = panes(showing: id ?? "", in: controllers, host: info["host"])
+                             host: String?) throws -> (TerminalWindowController, TerminalView) {
+        let matches = panes(showing: id ?? "", in: controllers, host: host)
         guard let match = matches.first else {
-            RemoteControl.answer(info, ["result": "no-pane", "missing": id ?? ""])
-            return nil
+            throw LookupFailure(reply: ["result": "no-pane", "missing": id ?? ""])
         }
         guard matches.count == 1 else {
-            RemoteControl.answer(info, ["result": "refused", "message": "more than one pane shows session \(id ?? "")"])
-            return nil
+            throw LookupFailure(reply: ["result": "refused", "message": "more than one pane shows session \(id ?? "")"])
         }
         return match
     }

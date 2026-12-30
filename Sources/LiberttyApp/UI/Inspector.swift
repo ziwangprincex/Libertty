@@ -17,8 +17,7 @@ final class InspectorViewController: NSViewController {
     private let portList = NSStackView()
     private let processSection = NSStackView()
     private let portSection = NSStackView()
-    private let idleHint = NSTextField(wrappingLabelWithString:
-        "Nothing is running in this pane. Programs it starts, and the ports they listen on (a dev server, say), show up here.")
+    private let idleHint = NSTextField(wrappingLabelWithString: L10n.t("Programs running in this pane and their listening ports appear here."))
     private var timer: Timer?
     private var directory: String?
     private var shellPID: pid_t?
@@ -39,14 +38,14 @@ final class InspectorViewController: NSViewController {
         let view = NSView()
         stack.orientation = .vertical
         stack.alignment = .leading
-        stack.spacing = 6
+        stack.spacing = 18
         stack.edgeInsets = NSEdgeInsets(top: 8, left: 18, bottom: 18, right: 14)
 
-        pathLabel.font = Typeface.ui(13)
+        pathLabel.font = Typeface.row
         pathLabel.isSelectable = true
         pathLabel.lineBreakMode = .byCharWrapping
         let editor = Self.editor
-        editorButton.title = "Open in \(editor?.name ?? "Editor")"
+        if let editor { editorButton.title = String(format: L10n.t("Open in %@"), editor.name) }
         configureLink(editorButton, symbol: "arrow.up.forward.square", action: #selector(openInEditor(_:)))
         editorButton.isHidden = editor == nil
 
@@ -62,7 +61,8 @@ final class InspectorViewController: NSViewController {
         gitPanel.onAvailabilityChange = { [weak self] available in self?.gitSection.isHidden = !available }
         gitSection.addArrangedSubview(gitPanel)
 
-        for list in [processList, portList, processSection, portSection] {
+        let directorySection = NSStackView()
+        for list in [directorySection, processList, portList, processSection, portSection] {
             list.orientation = .vertical
             list.alignment = .leading
             list.spacing = 4
@@ -71,22 +71,20 @@ final class InspectorViewController: NSViewController {
         processSection.addArrangedSubview(processList)
         portSection.addArrangedSubview(Self.header("Ports"))
         portSection.addArrangedSubview(portList)
-        idleHint.font = Typeface.ui(12)
-        idleHint.textColor = .tertiaryLabelColor
+        idleHint.font = Typeface.secondary
+        idleHint.textColor = .secondaryLabelColor
 
-        stack.addArrangedSubview(Self.header("Working Directory"))
-        stack.addArrangedSubview(pathLabel)
-        stack.setCustomSpacing(10, after: pathLabel)
-        stack.addArrangedSubview(copyPathButton)
-        stack.addArrangedSubview(revealButton)
-        stack.addArrangedSubview(editorButton)
-        stack.addArrangedSubview(spacer(14))
+        directorySection.addArrangedSubview(Self.header("Working Directory"))
+        directorySection.addArrangedSubview(pathLabel)
+        directorySection.setCustomSpacing(10, after: pathLabel)
+        directorySection.addArrangedSubview(copyPathButton)
+        directorySection.addArrangedSubview(revealButton)
+        directorySection.addArrangedSubview(editorButton)
+        stack.addArrangedSubview(directorySection)
         stack.addArrangedSubview(gitSection)
-        stack.addArrangedSubview(spacer(14))
         stack.addArrangedSubview(portSection)
         stack.addArrangedSubview(processSection)
         stack.addArrangedSubview(idleHint)
-        stack.setCustomSpacing(18, after: portSection)
 
         let scroll = NSScrollView()
         let document = FlippedView()
@@ -148,8 +146,8 @@ final class InspectorViewController: NSViewController {
 
     /// What a folder of this Mac's offers: none for a host's pane, whose
     /// folder isn't here to copy, show or open.
-    private lazy var copyPathButton = link("Copy Path", "doc.on.doc", #selector(copyPath(_:)))
-    private lazy var revealButton = link("Reveal in Finder", "folder", #selector(revealInFinder(_:)))
+    private lazy var copyPathButton = link(L10n.t("Copy Path"), "doc.on.doc", #selector(copyPath(_:)))
+    private lazy var revealButton = link(L10n.t("Reveal in Finder"), "folder", #selector(revealInFinder(_:)))
 
     private func refresh() {
         pathLabel.stringValue = directory.map { ($0 as NSString).abbreviatingWithTildeInPath } ?? "—"
@@ -322,7 +320,7 @@ final class InspectorViewController: NSViewController {
     // MARK: Pieces
 
     private static func header(_ text: String) -> NSTextField {
-        let label = NSTextField(labelWithString: text)
+        let label = NSTextField(labelWithString: L10n.t(text))
         label.font = Typeface.ui(13, .semibold)
         label.textColor = .secondaryLabelColor
         return label
@@ -353,12 +351,6 @@ final class InspectorViewController: NSViewController {
         b.contentTintColor = Accent.color
         b.target = self
         b.action = action
-    }
-
-    private func spacer(_ height: CGFloat) -> NSView {
-        let v = NSView()
-        v.heightAnchor.constraint(equalToConstant: height).isActive = true
-        return v
     }
 }
 
