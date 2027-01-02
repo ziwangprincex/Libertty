@@ -1,0 +1,18 @@
+main { height: calc(100% - 40px); display: grid; grid-template-columns: clamp(195px, 32%, 335px) 1fr; }
+nav.list { border-right: 1px solid var(--l2); padding: 8px; }
+nav button { display: grid; width: 100%; text-align: left; background: transparent; border: none; padding: 10px; gap: 4px; border-radius: 7px; }
+nav button:hover { background: var(--l1); }
+nav button[aria-current] { background: var(--selection); }
+nav span, nav small, header b { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; min-width: 0; }
+nav small, .empty { color: var(--t3); }
+nav b { font-weight: 550; display: flex; gap: 8px; align-items: center; }
+nav em { font-size: 11px; font-style: normal; margin-left: auto; color: var(--t2); }
+.blocked { color: var(--warn); } .done { color: var(--add); } .error, .failed { color: var(--del); }
+select.field { margin-bottom: 8px; color: var(--t2); border: 1px solid var(--l2); }
+#detail { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+pre { white-space: pre-wrap; overflow-wrap: anywhere; overflow: auto; flex: 1; margin: 0; padding: 14px; font: 12px/1.55 var(--mono); }
+footer { display: grid; padding: 12px; gap: 6px; max-height: 48%; overflow: auto; border-top: 1px solid var(--l2); }
+footer:empty { display: none; }
+footer button.button { white-space: normal; height: auto; min-height: 28px; text-align: left; padding-block: 5px; }
+.empty { margin: auto; padding: 18px; text-align: center; }
+@media (max-width: 510px) { main { grid-template-columns: 1fr; grid-template-rows: 32% 1fr; } nav.list { border-bottom: 1px solid var(--l2); } }

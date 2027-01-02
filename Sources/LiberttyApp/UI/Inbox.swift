@@ -28,6 +28,7 @@ struct ActivityItem: Equatable {
 /// done right now, under those headings. Clicking one brings its pane forward.
 final class InboxViewController: NSViewController, NSTableViewDataSource, NSTableViewDelegate {
     var onReveal: ((String) -> Void)?
+    var openAgents: (() -> Void)?
     /// The panes of every window, as By State lists them.
     var livePanes: (() -> [ActivityItem])?
     private let table = NSTableView()
@@ -71,6 +72,9 @@ final class InboxViewController: NSViewController, NSTableViewDataSource, NSTabl
             .font: NSFont.systemFont(ofSize: NSFont.smallSystemFontSize, weight: .medium),
             .foregroundColor: NSColor.secondaryLabelColor,
         ])
+        let agents = NSButton(title: L10n.t("Agent Inbox"), target: self, action: #selector(showAgents))
+        agents.controlSize = .small
+        agents.bezelStyle = .rounded
         let column = NSTableColumn(identifier: .init("entry"))
         table.addTableColumn(column)
         table.headerView = nil
@@ -88,13 +92,16 @@ final class InboxViewController: NSViewController, NSTableViewDataSource, NSTabl
         scroll.hasVerticalScroller = true
         empty.textColor = .secondaryLabelColor
         empty.alignment = .center
-        for v in [title, clear, scroll, empty] {
+        for v in [title, agents, clear, scroll, empty] {
             v.translatesAutoresizingMaskIntoConstraints = false
             root.addSubview(v)
         }
         NSLayoutConstraint.activate([
             title.topAnchor.constraint(equalTo: root.topAnchor, constant: 10),
             title.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 14),
+            agents.centerYAnchor.constraint(equalTo: title.centerYAnchor),
+            agents.trailingAnchor.constraint(equalTo: clear.leadingAnchor, constant: -10),
+            agents.leadingAnchor.constraint(greaterThanOrEqualTo: title.trailingAnchor, constant: 4),
             clear.centerYAnchor.constraint(equalTo: title.centerYAnchor),
             clear.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -12),
             scroll.topAnchor.constraint(equalTo: title.bottomAnchor, constant: 8),
@@ -178,6 +185,7 @@ final class InboxViewController: NSViewController, NSTableViewDataSource, NSTabl
         reload()
     }
 
+    @objc private func showAgents() { openAgents?() }
     @objc private func clearAll(_ sender: Any?) { Notifier.shared.clearInbox() }
 
     @objc private func clicked(_ sender: Any?) {

@@ -128,9 +128,15 @@ enum CLI {
         case "+agent-hook": status = AgentCLI.hook(rest)
         case "+agent-setup": status = AgentCLI.setup(rest)
         case "+skill": status = try AgentSkillCLI.run(rest)
+        case "+block-install":
+            guard rest.count == 1 else { throw AutomationAPI.Usage("usage: libertty +block install DIRECTORY|github:OWNER/REPO") }
+            try BlockPackage.install(rest[0])
+            status = 0
+        case "+block-open", "+workspace": status = try WorkbenchCLI.run(command, rest)
+        case "+team": status = try TeamPlan.run(rest)
         case "+block-types":
             guard rest.isEmpty || rest == ["--json"] else { throw AutomationAPI.Usage("usage: libertty +block types [--json]") }
-            let types = ["terminal", "browser", "editor", "document"] + Blocks.kinds.keys.sorted()
+            let types = ["terminal", "browser", "editor", "document"] + Blocks.kinds.keys.sorted() + BlockPackage.installed.map(\.id)
             if rest.isEmpty { print(types.joined(separator: "\n")) }
             else { try ResourceCLI.printJSON(["types": types]) }
             status = 0
@@ -279,6 +285,10 @@ enum CLI {
                                          use an ID, 4-7 hex digits at either end, @label, or '#N' in creation order
           libertty +inspect [TARGET] [--json]
           libertty +session list|inspect|new|rename|kill|attach|wait
+          libertty +workspace save|open|check FILE.json   share this workspace's layout, relative to FILE
+          libertty +team run|check PLAN.json             parallel commands, dependencies, reviews and reports
+          libertty +block install DIRECTORY|github:OWNER/REPO
+          libertty +block open NAME [--split]            open a block in a tab or beside the shell
           libertty +block list|inspect|types|new|focus|split|capture|send|send-key|zoom|move|swap|resize|kill|wait|ports
           libertty +client list | inspect PID [--json]
                                          short forms include +ls, +list, +new, +kill, +move, +swap, +resize, +server

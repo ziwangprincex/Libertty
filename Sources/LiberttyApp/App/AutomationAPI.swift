@@ -7,14 +7,16 @@ import LiberttyCore
 enum AutomationAPI {
     static let maxBytes = 16 << 20
 
-    struct Usage: Error, CustomStringConvertible {
+    struct Usage: LocalizedError, CustomStringConvertible {
+        var errorDescription: String? { description }
         let description: String
         init(_ message: String) { description = message }
     }
 
     /// A valid call that couldn't be completed. Lua returns nil and this
     /// message, whereas an invalid call raises a Lua error.
-    struct Failure: Error {
+    struct Failure: LocalizedError {
+        var errorDescription: String? { message }
         let message: String
         let code: Int32
         init(_ message: String, _ code: Int32 = CLI.ExitCode.failure) {

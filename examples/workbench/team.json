@@ -1,0 +1,13 @@
+{
+  "parallelism": 2,
+  "tasks": [
+    { "id": "project", "command": ["pwd"] },
+    { "id": "platform", "command": ["uname", "-ms"] },
+    {
+      "id": "review",
+      "reviewOf": "project",
+      "needs": ["platform"],
+      "command": ["sh", "-c", "cat \"$LIBERTTY_TEAM_DIR/project.txt\" && echo && cat \"$LIBERTTY_TEAM_DIR/platform.txt\""]
+    }
+  ]
+}

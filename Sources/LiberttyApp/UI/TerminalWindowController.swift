@@ -747,6 +747,10 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate, Term
     lazy var inboxPopover: NSPopover = {
         let popover = NSPopover()
         let inbox = InboxViewController()
+        inbox.openAgents = { [weak self] in
+            self?.inboxPopover.performClose(nil)
+            self?.openDocument(Blocks.url("inbox"))
+        }
         inbox.onReveal = { [weak self] pane in
             self?.inboxPopover.performClose(nil)
             _ = (NSApp.delegate as? AppDelegate)?.reveal(paneID: pane)

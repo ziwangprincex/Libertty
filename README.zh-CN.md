@@ -20,7 +20,7 @@ brew install --cask ziwangprincex/libertty/libertty
 
 Libertty 会检查更新。在它的 Shell 里可以直接运行 `libertty` 命令。通过 Homebrew 安装后，其他终端也可以用。
 
-0.7.22 支持跨 Mac 同步 SSH 工作区布局、退出后编辑已保存的标签，以及在 liberttyd 里运行常驻 Lua 脚本。[版本记录](docs/CHANGELOG.md#0722)
+0.7.23 新增智能体收件箱、并行团队任务、可分享的项目工作区和自定义面板。[版本记录](docs/CHANGELOG.md#0723)
 
 ## 在项目里试用
 
@@ -51,6 +51,8 @@ libertty +run --block "$LIBERTTY_SESSION" --split below --ratio 30 \
 按 `⌘J` 跳到需要你处理的分屏。用 `libertty +diff --turn` 查看助手最近一轮的改动，在 Git 面板里可以逐块暂存。
 
 选择「文件 → 在工作树中新建标签…」（`⌥⌘T`），给助手单独的分支和目录。用 `libertty +history` 可以找回以前的对话。
+
+在命令面板中打开「智能体收件箱」，可以查看等待中的问题、回复助手、选择权限选项并查看团队任务报告。项目工作区支持用 JSON 保存和分享分屏布局。用 HTML 和 JavaScript 可以编写自己的面板。[工作台示例与接口](examples/workbench/README.md)
 
 ## 连接 SSH 主机
 
@@ -95,7 +97,7 @@ libertty +validate-config
 libertty +import-ghostty --dry-run
 ```
 
-## 0.7.22 新功能
+## 会话与自动化
 
 - 退出 Mac 客户端后，可以用 `+tab rename`、`+tab select`、`+tab move` 和 `+zoom` 调整已保存的本机终端布局。重新打开时，原会话会按调整后的布局恢复。
 - 两台 Mac 和 SSH 主机都升级到 0.7.22 后，同一工作区会同步终端标签的顺序、标题、新建和关闭，以及分屏的位置、比例、焦点和缩放。重连后读取主机的最新布局。窗口位置、侧栏和字号各自保留。分屏里有文档或工作区有停放的窗格时，暂停同步结构。

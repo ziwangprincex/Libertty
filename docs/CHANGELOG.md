@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.7.23
+
+> Answer agents from one inbox, run parallel tasks with review steps, share workspace layouts and install custom panels.
+
+- Open Agent Inbox from the Activity bell or the command palette. See the agent’s terminal, reply to a question or pick a numbered option. After a reply the inbox selects the next waiting agent. Authentication stays in the terminal.
+- Choose Run Agent Team… or run `libertty +team run PLAN.json`. Jobs can run in parallel or depend on other jobs. Use `worktree` for an isolated checkout and `reviewOf` to inspect a worker’s changes there. Reports include exit codes and output. See Team runs in Agent Inbox.
+- Save the active local workspace as JSON and open it in another checkout. Templates support nested splits, commands, files, web pages and blocks. Use `+workspace check FILE.json` to see the commands before opening a shared template.
+- Install an HTML and JavaScript block with `+block install DIRECTORY` or `+block install github:OWNER/REPO`. Each manifest declares its automation methods. Blocks can save state, exchange messages and open beside a terminal with `+block open NAME --split`.
+- [Try the workspace, team plan and custom panel examples](https://github.com/ziwangprincex/Libertty/tree/v0.7.23/examples/workbench).
+
 ## 0.7.22
 
 > Share terminal layouts across Macs, edit saved tabs after quitting, and run Lua commands in liberttyd.

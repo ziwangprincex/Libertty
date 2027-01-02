@@ -11,6 +11,9 @@ import UniformTypeIdentifiers
 final class TerminalView: NSView, NSTextInputClient, NSMenuItemValidation, PendingKeysDisplay {
     let session: TerminalSession
     /// Names this pane in notifications: its liberttyd session, else per view.
+    /// Only an explicitly imported command travels with a shared project layout.
+    var projectCommand: [String]?
+    let inboxID = UUID().uuidString
     lazy var paneID: String = session.persistentID ?? UUID().uuidString
     private(set) var renderer: TerminalRenderer!
     private var metalLayer: CAMetalLayer { layer as! CAMetalLayer }

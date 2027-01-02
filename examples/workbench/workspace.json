@@ -1,0 +1,18 @@
+{
+  "name": "Studio",
+  "tabs": [
+    {
+      "title": "Development",
+      "root": {
+        "axis": "h",
+        "ratio": 0.58,
+        "children": [
+          { "block": "inbox" },
+          { "axis": "v", "children": [{ "cwd": "." }, { "cwd": "." }] }
+        ]
+      }
+    },
+    { "title": "Review", "root": { "block": "git" } },
+    { "root": { "block": "board" } }
+  ]
+}

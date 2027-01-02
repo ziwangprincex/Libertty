@@ -442,5 +442,6 @@
     setTheme(t) { applyTheme(t); },
     h, clear, ago, date, toast, dialog, parseDiff, patchOf, hunkPatchOf, diffView, fileDoc,
   };
-  applyTheme(init.theme || {});
+  if (document.head) applyTheme(init.theme || {});
+  else document.addEventListener("DOMContentLoaded", () => applyTheme(init.theme || {}), { once: true });
 })();

@@ -55,7 +55,7 @@ final class ProgramStatusStore {
         var app: String
         var title: String
         var message: String
-        fileprivate var stamp: UInt64
+        var stamp: UInt64
     }
 
     /// The spec asks for at most 256 records and at least 64.

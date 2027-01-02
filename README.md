@@ -20,7 +20,7 @@ For a manual install, download the DMG and drag Libertty to Applications. If mac
 
 Libertty checks for updates. Its shells include the `libertty` command on `PATH`. Homebrew also links the command for other terminals.
 
-Version 0.7.22 adds shared SSH workspace layouts, saved tab editing and Lua commands in liberttyd. [Release notes](docs/CHANGELOG.md#0722)
+Version 0.7.23 adds Agent Inbox, parallel team plans, shareable workspaces and custom blocks. [Release notes](docs/CHANGELOG.md#0723)
 
 ## Try it in a project
 
@@ -51,6 +51,8 @@ libertty +run --block "$LIBERTTY_SESSION" --split below --ratio 30 \
 Press `⌘J` to jump to a pane that needs attention. Run `libertty +diff --turn` to review the agent’s latest changes. The Git pane lets you stage individual hunks.
 
 Choose **File → New Tab in Worktree…** (`⌥⌘T`) to give an agent its own branch and directory. Use `libertty +history` to find previous conversations.
+
+Open **Agent Inbox** in the palette to answer pending prompts and view team reports. Save local project layouts as JSON, run a team plan, or add a panel written in HTML and JavaScript. [Workbench examples](examples/workbench/)
 
 ## Work on an SSH host
 
@@ -95,7 +97,7 @@ libertty +validate-config
 libertty +import-ghostty --dry-run
 ```
 
-## What’s new in 0.7.22
+## Sessions and automation
 
 - After quitting the Mac app, use `+tab rename`, `+tab select`, `+tab move` and `+zoom` on a saved local terminal. Reopen the app to see the change in the original session.
 - With 0.7.22 on both Macs and the SSH host, the same workspace shares terminal tab order, titles, new and closed tabs, split positions, sizes, focus and zoom. Reconnecting picks up the host’s latest layout. Window position, sidebar and font size stay local. Mixed document splits and parked panes pause structural updates.

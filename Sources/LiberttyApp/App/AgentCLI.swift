@@ -796,6 +796,20 @@ enum AgentCLI {
         You're in a pane of Libertty. `$LIBERTTY_SESSION` is this pane's session ID; sessions live in
         `liberttyd` and keep running when windows close. The user may be looking at another pane.
 
+        ## Projects and agent teams
+
+        - `libertty +block types` lists installed blocks. `+block open inbox [--split]` opens live requests.
+          A custom block folder needs index.html and manifest.json with id, title and permissions
+          (specific +api method names). Use block.call(method, args) in JS, state.save and state.load
+          for JSON. Install with `+block install DIRECTORY`.
+        - `libertty +workspace save FILE.json` exports the active local layout. Check or open it with
+          `+workspace check|open FILE.json`. Paths are relative to the file. Opening runs declared commands.
+        - `libertty +team check|run PLAN.json` validates or executes a trusted plan in its folder. Example:
+          {"tasks":[{"id":"fix","command":["codex","exec","Fix the test"],"worktree":true},
+          {"id":"audit","reviewOf":"fix","command":["codex","review","--uncommitted"]}]}
+          Commands must exit. Use needs (an array of IDs) for dependencies. A review uses the worker's
+          folder. Read JSON results on stdout, including exitCode, directory, session and report.
+
         ## Other sessions
 
         - `libertty +list-sessions [--json]` — every session: ID, program, size, folder, name.

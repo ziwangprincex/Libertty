@@ -403,6 +403,11 @@ final class DocumentView: NSView, WKNavigationDelegate, WKUIDelegate, WKDownload
             content.addUserScript(WKUserScript(source: "window.__blockInit = \(json);", injectionTime: .atDocumentStart,
                                                forMainFrameOnly: true))
         }
+        if service is InstalledBlock, let root = Blocks.root,
+           let sdk = try? String(contentsOf: root.appendingPathComponent("common/block.js"), encoding: .utf8) {
+            configuration.websiteDataStore = .nonPersistent()
+            content.addUserScript(WKUserScript(source: sdk, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        }
         configuration.userContentController = content
         return WKWebView(frame: .zero, configuration: configuration)
     }
@@ -410,7 +415,8 @@ final class DocumentView: NSView, WKNavigationDelegate, WKUIDelegate, WKDownload
     private func loadBlock() {
         guard let page = Blocks.page(for: url), let root = Blocks.root else { return }
         // Its folder and the fonts beside it (Resources, or the repository).
-        web.loadFileURL(page, allowingReadAccessTo: root.deletingLastPathComponent())
+        let scope = service is InstalledBlock ? page.deletingLastPathComponent() : root.deletingLastPathComponent()
+        web.loadFileURL(page, allowingReadAccessTo: scope)
     }
 
     /// The theme to the page. Also each time it loads: its start script

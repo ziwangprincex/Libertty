@@ -17,7 +17,7 @@ enum RemoteControlPolicy {
     static let driving: Set<String> = [
         "+action", "+focus", "+new-window", "+new-tab", "+attach", "+connect", "+split", "+move-pane", "+swap-pane",
         "+resize-pane", "+tab", "+window", "+zoom", "+cp", "+run", "+send", "+send-key", "+prompt", "+new-session", "+kill-session", "+resume", "+pick", "+input",
-        "+set", "+unset", "+pair", "+devices", "+do",
+        "+workspace", "+team", "+block-install", "+block-open", "+set", "+unset", "+pair", "+devices", "+do",
     ]
 
     /// The requests the app still takes (`RemoteControl` kinds): they read,
@@ -38,6 +38,7 @@ enum RemoteControlPolicy {
         if command == "+tab" || command == "+window" {
             return ["list", "ls", "inspect"].contains(args.first ?? "") ? nil : message
         }
+        if (command == "+team" || command == "+workspace"), args.first == "check" { return nil }
         if command == "+skill" {
             return ["setup", "remove"].contains(args.first ?? "") && !args.contains("--dry-run") ? message : nil
         }

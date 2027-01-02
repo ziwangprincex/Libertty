@@ -81,6 +81,7 @@ enum Blocks {
 
     /// The tools there are, by the name in their address.
     static let kinds: [String: (URL) -> BlockService?] = [
+        "inbox": { AgentInboxBlock(url: $0) },
         "git": { GitBlock(url: $0) },
         "tasks": { _ in TasksBlock() },
         "canvas": { CanvasBlock(url: $0) },
@@ -143,12 +144,14 @@ enum Blocks {
     }
 
     static func make(_ url: URL) -> BlockService? {
-        guard let name = name(of: url), let make = kinds[name] else { return nil }
-        return make(url)
+        guard let name = name(of: url) else { return nil }
+        if let make = kinds[name] { return make(url) }
+        return BlockPackage.named(name).map(InstalledBlock.init)
     }
 
     static func symbol(of url: URL) -> String {
         switch name(of: url) {
+        case "inbox": AgentInboxBlock.symbol
         case "git": GitBlock.symbol
         case "tasks": TasksBlock.symbol
         case "canvas": CanvasBlock.symbol
@@ -174,6 +177,7 @@ enum Blocks {
 
     static func page(for url: URL) -> URL? {
         guard let name = name(of: url), let root else { return nil }
+        if kinds[name] == nil { return BlockPackage.named(name)?.page }
         let page = root.appendingPathComponent(name).appendingPathComponent("index.html")
         return FileManager.default.fileExists(atPath: page.path) ? page : nil
     }
@@ -215,7 +219,7 @@ final class BlockBridge: NSObject, WKScriptMessageHandlerWithReply {
 
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage,
                                replyHandler: @escaping @MainActor @Sendable (Any?, String?) -> Void) {
-        guard let body = message.body as? [String: Any], let method = body["method"] as? String else {
+        guard message.frameInfo.isMainFrame, let body = message.body as? [String: Any], let method = body["method"] as? String else {
             return replyHandler(nil, "a call needs a method")
         }
         guard let service else { return replyHandler(nil, "the block has closed") }

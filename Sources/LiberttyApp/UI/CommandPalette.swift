@@ -656,6 +656,28 @@ final class CommandPalette: NSObject, NSTextFieldDelegate, NSTableViewDataSource
         command("Theme Editor…", .openThemeEditor, "paintbrush")
         command("Show/Hide All Terminals", .toggleVisibility, "eye")
 
+        if let controller {
+            out.append(Item(title: L10n.t("Agent Inbox"), symbol: AgentInboxBlock.symbol, keywords: "reply approve waiting") {
+                controller.openDocument(Blocks.url("inbox"))
+            })
+            if controller.host == nil {
+                out.append(Item(title: L10n.t("Run Agent Team…"), symbol: "rectangle.3.group", keywords: "run team plan review") {
+                    controller.runTeamPanel()
+                })
+                for package in BlockPackage.installed {
+                    out.append(Item(title: package.title, subtitle: package.id, symbol: InstalledBlock.symbol, keywords: "block") {
+                        controller.openDocument(Blocks.url(package.id))
+                    })
+                }
+                out.append(Item(title: L10n.t("Save Project Workspace…"), symbol: "square.and.arrow.up", keywords: "export template") {
+                    controller.projectPanel(save: true)
+                })
+                out.append(Item(title: L10n.t("Open Project Workspace…"), symbol: "folder", keywords: "import template") {
+                    controller.projectPanel(save: false)
+                })
+            }
+        }
+
         // Workspaces of this window: pick one to show it.
         if let controller, controller.workspaceNames.count > 1 {
             let counts = controller.workspaceTabs.map(\.count)

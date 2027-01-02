@@ -7,7 +7,7 @@ enum ResourceCLI {
     static let groups: [String: [String: String]] = [
         "+session": ["list": "+list-sessions", "ls": "+list-sessions", "inspect": "+inspect", "new": "+new-session",
                      "rename": "+rename-session", "kill": "+kill-session", "attach": "+attach", "wait": "+wait"],
-        "+block": ["types": "+block-types", "list": "+list-sessions", "ls": "+list-sessions", "inspect": "+inspect", "focus": "+focus",
+        "+block": ["open": "+block-open", "install": "+block-install", "types": "+block-types", "list": "+list-sessions", "ls": "+list-sessions", "inspect": "+inspect", "focus": "+focus",
                    "new": "+run", "split": "+split", "capture": "+capture", "send": "+send", "send-key": "+send-key",
                    "zoom": "+zoom", "move": "+move-pane", "swap": "+swap-pane", "resize": "+resize-pane",
                    "kill": "+kill-session", "wait": "+wait", "ports": "+ports"],

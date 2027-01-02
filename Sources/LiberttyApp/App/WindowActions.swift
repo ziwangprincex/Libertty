@@ -10,7 +10,7 @@ final class WindowActions {
     private static var waiting: [String: Connection] = [:]  // main thread
     private static let oneWay: Set<String> = ["action", "open", "attach", "connect", "new-window", "browser", "prompt"]
     private static let requests: Set<String> = ["tab", "inspect-tab", "zoom", "focus", "split", "move-pane", "swap-pane",
-                                                "resize-pane", "list-panes", "save-layout", "resume", "queue", "forward", "pair", "devices"]
+                                                "resize-pane", "list-panes", "save-layout", "resume", "queue", "workbench", "forward", "pair", "devices"]
     private var listening = false
     private var connection: Connection?
 
@@ -68,6 +68,9 @@ final class WindowActions {
             return Self.answer(token, ["result": "refused", "message": RemoteControlPolicy.message])
         }
         request["reply"] = "ui:" + token
+        if kind == "workbench" {
+            return Self.answer(token, WorkbenchCLI.handle(request, in: PromptQueues.controllers))
+        }
         if kind == "pair" || kind == "devices" {
             return Self.answer(token, MainActor.assumeIsolated { WebAccess.shared.answer(request) })
         }
